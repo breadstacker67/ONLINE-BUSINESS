@@ -1,0 +1,10 @@
+{
+  "data_source": "demo",
+  "watchlist": ["SPY", "QQQ", "AAPL", "NVDA"],
+  "risk": {
+    "max_position_pct": 10,
+    "daily_loss_limit_pct": 2,
+    "max_trades_per_day": 6
+  },
+  "morning_plan_areas": ["AI business", "Trading research", "School"]
+}

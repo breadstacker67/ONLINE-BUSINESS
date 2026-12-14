@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""AI ecosystem command line.
+
+  python run.py cycle            run every agent once, update the 3D world, send the morning plan
+  python run.py serve            open the 3D world at http://localhost:8000
+  python run.py backtest --source yahoo:SPY   backtest every strategy on one market
+  python run.py loop --minutes 15             keep cycling (trading hours etc.)
+"""
+from __future__ import annotations
+
+import argparse
+import functools
+import http.server
+import json
+import sys
+import time
+
+from ecosystem import broker as brokers
+from ecosystem import config
+from ecosystem.agents.backtester import BacktestAgent
+from ecosystem.agents.finance import FinanceAgent
+from ecosystem.agents.manager import ManagerAgent
+from ecosystem.agents.marketing import MarketingAgent
+from ecosystem.agents.trader import TraderAgent
+from ecosystem.backtest import data, engine
+from ecosystem.backtest.strategies import default_lineup
+from ecosystem.llm import LLM
+from ecosystem.state import World
+
+
+def load_settings() -> dict:
+    return json.loads((config.DATA / "settings.json").read_text())
+
+
+def cycle(live: bool = False, send_plan: bool = True) -> dict:
+    settings = load_settings()
+    world, llm = World(), LLM()
+    if not llm.online:
+        world.log("manager", f"Claude offline, using placeholder text ({llm.offline_reason[:80]})")
+    reports = {}
+    reports["backtester"] = BacktestAgent(world, llm).run(settings)
+    world.save()
+    trader = TraderAgent(world, llm, brokers.make_broker(live))
+    reports["trader"] = trader.run(settings)
+    world.save()
+    reports["marketing"] = MarketingAgent(world, llm).run()
+    world.save()
+    acct = reports["trader"]["account"]
+    reports["finance"] = FinanceAgent(world, llm).run(
+        trading_pnl=acct["equity"] - 100_000 if acct["mode"] == "sim" else 0)
+    world.save()
+    if send_plan:
+        reports["manager"] = ManagerAgent(world, llm).run(settings, reports)
+    world.save()
+    return reports
+
+
+def cmd_backtest(args) -> None:
+    bars, label = data.get_bars(args.source)
+    print(f"{label}: {len(bars)} bars, {bars[0]['time']:%Y-%m-%d} to {bars[-1]['time']:%Y-%m-%d}\n")
+    results = engine.rank([engine.run(s, bars) for s in default_lineup()])
+    print(f"{'strategy':<22}{'net %':>9}{'B&H %':>9}{'trades':>8}{'win %':>8}{'PF':>7}{'maxDD %':>9}{'sharpe':>8}")
+    for r in results:
+        print(f"{r.strategy:<22}{r.net_profit_pct:>9.1f}{r.buy_hold_pct:>9.1f}{r.trades:>8}"
+              f"{r.win_rate:>8.1f}{r.profit_factor:>7.2f}{r.max_drawdown_pct:>9.1f}{r.sharpe:>8.2f}")
+    best = next(s for s in default_lineup() if s.name == results[0].strategy)
+    print(f"\nPine Script for the top strategy (paste into TradingView > Pine Editor):\n\n{best.pine()}")
+
+
+def cmd_serve(args) -> None:
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(config.WEB))
+    print(f"3D world at http://localhost:{args.port}  (Ctrl+C to stop)")
+    http.server.ThreadingHTTPServer(("127.0.0.1", args.port), handler).serve_forever()
+
+
+def main() -> None:
+    config.load_env()
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("cycle")
+    c.add_argument("--live", action="store_true", help="allow real-money trading (also needs .env lock)")
+    c.add_argument("--no-plan", action="store_true")
+    b = sub.add_parser("backtest")
+    b.add_argument("--source", default="demo", help="CSV path, yahoo:SYMBOL, or demo")
+    s = sub.add_parser("serve")
+    s.add_argument("--port", type=int, default=8000)
+    lp = sub.add_parser("loop")
+    lp.add_argument("--minutes", type=float, default=15)
+    lp.add_argument("--live", action="store_true")
+    args = p.parse_args()
+
+    try:
+        if args.cmd == "cycle":
+            cycle(args.live, not args.no_plan)
+        elif args.cmd == "backtest":
+            cmd_backtest(args)
+        elif args.cmd == "serve":
+            cmd_serve(args)
+        elif args.cmd == "loop":
+            first = True
+            while True:
+                cycle(args.live, send_plan=first)
+                first = False
+                time.sleep(args.minutes * 60)
+    except brokers.LiveTradingBlocked as exc:
+        sys.exit(f"Live trading is locked: {exc}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,75 @@
+# AI Ecosystem
+
+A team of AI agents that live on a floating 3D island. Each building is a department,
+each little robot is an agent, and data packets flow from every department to HQ.
+
+| Agent | Building | What it does |
+|---|---|---|
+| **Max** | HQ tower | Manager. Reads every report plus `data/notes.md`, writes your morning plan, pushes it to your phone. |
+| **Maya** | Marketing firm | Writes a 7-day content calendar and ready-to-post captions per client. Drafts only, never posts. |
+| **Felix** | Bank | Reads `data/finance/transactions.csv`, sums income/spend by category, tracks sim trading P&L, suggests 3 money moves. |
+| **Bea** | Backtest lab | Runs 7 TradingView-style strategies on every watchlist symbol, checks them out-of-sample, approves only the ones that hold up, and exports each winner as Pine Script v6. |
+| **Tess** | Trading floor | Day trading bot. Trades only Bea's approved strategies, sizes every position by your risk rules. Simulated money by default. |
+
+![3D world](docs/world.png)
+
+## Quick start
+
+```bash
+pip install -r requirements.txt
+cp .env.example .env              # fill in what you want, everything is optional
+python run.py cycle               # run the whole team once
+python run.py serve               # open http://localhost:8000
+```
+
+It works with nothing configured: Claude text is replaced by placeholders, prices are
+synthetic demo data, trades go to a local simulator, and the plan prints to the terminal.
+Turn things on one at a time:
+
+1. **Claude** – run `ant auth login` (or set `ANTHROPIC_API_KEY` in `.env`). Uses `claude-opus-5-5`.
+2. **Phone notifications** – install the free **ntfy** app, subscribe to a long random topic
+   name, and put the same name in `NTFY_TOPIC`.
+3. **Real prices** – in `data/settings.json` change `"data_source": "demo"` to `"yahoo"`.
+4. **Paper trading** – make a free Alpaca paper account, put its keys in `.env`, set `TRADING_MODE=paper`.
+
+## Backtesting with TradingView
+
+TradingView has no public API for running its Strategy Tester, so Bea backtests in Python with
+the same rules TradingView uses by default (signal on bar close, fill at next bar open,
+100% of equity, 0.05% commission) and then hands you the Pine Script to confirm there.
+
+```bash
+python run.py backtest --source yahoo:SPY
+python run.py backtest --source "BINANCE_BTCUSDT, 1D.csv"   # TradingView "Export chart data" file
+```
+
+Pine files land in `data/runtime/backtests/pine/`. Open TradingView → Pine Editor → paste → *Add to chart* → *Strategy Tester*.
+
+A strategy is approved for trading only if it made money on the last 30% of the data it was
+**not** tuned on and took at least 5 trades. Past results do not guarantee future ones.
+
+## Trading safety
+
+* `sim` (default): local fake account in `data/runtime/sim_account.json`.
+* `paper`: Alpaca paper account, fake money with real prices.
+* `live`: **real money**. It is locked unless all three are true: `TRADING_MODE=live`,
+  `LIVE_TRADING_CONFIRM="I accept the risk of live trading"` in `.env`, and `--live` on the command line.
+* Risk rules in `data/settings.json`: max % of equity per position, daily loss limit, max trades per day.
+
+## Run it every morning
+
+* **Mac/Linux** – `crontab -e`, then `0 7 * * 1-5 cd /path/to/ONLINE-BUSINESS && python3 run.py cycle`
+* **Windows** – Task Scheduler → Create Basic Task → daily 7:00 → program `python`, arguments `run.py cycle`, start in the repo folder.
+* During market hours: `python run.py loop --minutes 15`.
+
+## Layout
+
+```
+run.py                 command line
+ecosystem/agents/      manager, marketing, finance, trader, backtester
+ecosystem/backtest/    engine, strategies (+ Pine export), data loaders
+ecosystem/broker.py    sim / Alpaca paper / locked live
+web/index.html         the 3D world (Three.js), reads web/state.json
+data/                  your settings, notes, clients and transactions
+tests/                 python -m pytest
+```

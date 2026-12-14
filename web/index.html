@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Ecosystem</title>
+<style>
+  :root { --bg:#070b16; --panel:rgba(12,18,34,.86); --line:rgba(140,170,255,.18); --text:#e6ecff; --muted:#8a96b8; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text);
+    font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
+  #scene { position:fixed; inset:0; }
+  .hud { position:fixed; z-index:5; background:var(--panel); border:1px solid var(--line);
+    border-radius:14px; backdrop-filter:blur(10px); }
+  #title { top:16px; left:16px; padding:12px 16px; }
+  #title h1 { margin:0; font-size:16px; letter-spacing:.04em; }
+  #title .sub { color:var(--muted); font-size:12px; }
+  #title .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; background:#f5b942; }
+  #title .dot.live { background:#3ddc97; box-shadow:0 0 8px #3ddc97; }
+  #panel { top:16px; right:16px; width:360px; max-height:calc(100% - 140px); overflow:auto; padding:16px; display:none; }
+  #panel h2 { margin:0 0 2px; font-size:18px; }
+  #panel .role { color:var(--muted); margin-bottom:12px; }
+  #panel .close { float:right; cursor:pointer; color:var(--muted); border:0; background:none; font-size:18px; }
+  #panel table { width:100%; border-collapse:collapse; font-size:12px; margin:8px 0; }
+  #panel td,#panel th { padding:4px 6px; border-bottom:1px solid var(--line); text-align:left; }
+  #panel th { color:var(--muted); font-weight:500; }
+  #panel pre { white-space:pre-wrap; background:rgba(255,255,255,.04); padding:10px; border-radius:8px; font:12px/1.5 ui-monospace,monospace; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:99px; font-size:11px; background:rgba(255,255,255,.08); }
+  .good { color:#3ddc97; } .bad { color:#ff6b7a; }
+  #feed { left:16px; right:16px; bottom:16px; height:118px; padding:10px 14px; overflow:hidden;
+    font:12px/1.6 ui-monospace,monospace; }
+  #feed div { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #feed b { font-weight:600; }
+  #roster { top:92px; left:16px; padding:8px; display:flex; flex-direction:column; gap:4px; }
+  #roster button { all:unset; cursor:pointer; padding:6px 10px; border-radius:8px; font-size:13px; display:flex; gap:8px; align-items:center; }
+  #roster button:hover { background:rgba(255,255,255,.06); }
+  #roster i { width:10px; height:10px; border-radius:3px; display:inline-block; }
+  .label { font-size:12px; font-weight:600; padding:3px 8px; border-radius:99px; background:rgba(8,12,24,.75);
+    border:1px solid var(--line); color:var(--text); white-space:nowrap; pointer-events:none; }
+  .bubble { font-size:11px; max-width:180px; padding:4px 8px; border-radius:8px; background:rgba(255,255,255,.92); color:#111;
+    pointer-events:none; opacity:0; transition:opacity .4s; white-space:normal; }
+  .bubble.show { opacity:1; }
+  @media (max-width:700px) { #panel { left:16px; width:auto; top:auto; bottom:124px; max-height:45%; } #roster { display:none; } }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="scene"></div>
+<div id="title" class="hud"><h1>AI ECOSYSTEM</h1><div class="sub"><span class="dot" id="dot"></span><span id="status">loading…</span></div></div>
+<div id="roster" class="hud"></div>
+<div id="panel" class="hud"></div>
+<div id="feed" class="hud"></div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
+
+// ---------- team definition ----------
+const TEAM = {
+  manager:    { name:"Max",   role:"Manager / chief of staff",   color:0x7c9cff, pos:[0,0,0] },
+  marketing:  { name:"Maya",  role:"Marketing firm",             color:0xff5fa2, pos:[-14,0,-9] },
+  finance:    { name:"Felix", role:"Finances",                   color:0xf5b942, pos:[14,0,-9] },
+  trader:     { name:"Tess",  role:"Day trading bot",            color:0x3ddc97, pos:[14,0,10] },
+  backtester: { name:"Bea",   role:"TradingView backtesting lab",color:0x41c7ff, pos:[-14,0,10] },
+};
+const hex = c => "#" + c.toString(16).padStart(6, "0");
+
+// ---------- renderer / scene ----------
+const host = document.getElementById("scene");
+const renderer = new THREE.WebGLRenderer({ antialias:true, preserveDrawingBuffer:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+host.appendChild(renderer.domElement);
+const labels = new CSS2DRenderer();
+labels.setSize(innerWidth, innerHeight);
+Object.assign(labels.domElement.style, { position:"fixed", inset:"0", pointerEvents:"none" });
+host.appendChild(labels.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x070b16);
+scene.fog = new THREE.Fog(0x070b16, 60, 140);
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 400);
+camera.position.set(34, 30, 38);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 2, 0);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.46;
+controls.minDistance = 15; controls.maxDistance = 95;
+controls.autoRotate = true; controls.autoRotateSpeed = 0.35;
+renderer.domElement.addEventListener("pointerdown", () => controls.autoRotate = false);
+
+scene.add(new THREE.HemisphereLight(0xb8c8ff, 0x2a2f4a, 2.4));
+scene.add(new THREE.AmbientLight(0x6070a0, 0.8));
+const sun = new THREE.DirectionalLight(0xfff2e0, 2.6);
+sun.position.set(20, 40, 15);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left:-40, right:40, top:40, bottom:-40 });
+scene.add(sun);
+
+// stars
+{
+  const g = new THREE.BufferGeometry(), p = [];
+  for (let i = 0; i < 1500; i++) {
+    const v = new THREE.Vector3().randomDirection().multiplyScalar(150 + Math.random() * 60);
+    if (v.y < -10) v.y *= -1;
+    p.push(v.x, v.y, v.z);
+  }
+  g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color:0xaabbff, size:0.6 })));
+}
+
+// island
+const island = new THREE.Group(); scene.add(island);
+{
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(30, 28, 2, 64),
+    new THREE.MeshStandardMaterial({ color:0x1a2340, roughness:0.9 }));
+  top.position.y = -1; top.receiveShadow = true; island.add(top);
+  const rock = new THREE.Mesh(new THREE.ConeGeometry(28, 22, 24, 1, true),
+    new THREE.MeshStandardMaterial({ color:0x0f1428, roughness:1, flatShading:true }));
+  rock.rotation.x = Math.PI; rock.position.y = -13; island.add(rock);
+  const grid = new THREE.GridHelper(56, 28, 0x2b3a6b, 0x1c2648);
+  grid.position.y = 0.01; grid.material.transparent = true; grid.material.opacity = 0.35; island.add(grid);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(30.3, 0.12, 8, 128),
+    new THREE.MeshBasicMaterial({ color:0x4b6cff }));
+  ring.rotation.x = Math.PI / 2; ring.position.y = 0; island.add(ring);
+}
+
+const mat = (color, extra={}) => new THREE.MeshStandardMaterial({ color, roughness:0.45, metalness:0.2, ...extra });
+const glow = (color, i=1.6) => new THREE.MeshStandardMaterial({ color, emissive:color, emissiveIntensity:i });
+const clickable = [];
+const animators = [];
+
+function addLabel(obj, text, y, color) {
+  const el = document.createElement("div");
+  el.className = "label"; el.textContent = text; el.style.borderColor = hex(color);
+  const l = new CSS2DObject(el); l.position.set(0, y, 0); obj.add(l);
+}
+function box(w,h,d,m){ const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m); b.castShadow=b.receiveShadow=true; return b; }
+
+// ---------- buildings ----------
+function building(id, build) {
+  const t = TEAM[id], g = new THREE.Group();
+  g.position.set(...t.pos);
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(6.5, 6.5, 0.25, 48), mat(0x222c52));
+  pad.position.y = 0.12; pad.receiveShadow = true; g.add(pad);
+  const edge = new THREE.Mesh(new THREE.TorusGeometry(6.5, 0.07, 6, 64), glow(t.color, 2));
+  edge.rotation.x = Math.PI/2; edge.position.y = 0.26; g.add(edge);
+  const height = build(g, t.color);
+  addLabel(g, `${t.role}`, height + 1.5, t.color);
+  g.traverse(o => { if (o.isMesh) { o.userData.agent = id; clickable.push(o); } });
+  island.add(g);
+  return g;
+}
+
+// HQ tower
+building("manager", (g, c) => {
+  const tower = box(4, 12, 4, mat(0x4a5fa8, { metalness:0.4 })); tower.position.y = 6; g.add(tower);
+  for (let y = 1.5; y < 12; y += 1.5) {
+    const band = box(4.1, 0.25, 4.1, glow(c, 0.9)); band.position.y = y; g.add(band);
+  }
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(1.2, 3, 4), mat(0x3a4a85, { metalness:0.8 }));
+  spire.position.y = 13.5; spire.rotation.y = Math.PI/4; g.add(spire);
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.45, 16, 16), glow(0xffffff, 3));
+  beacon.position.y = 15.3; g.add(beacon);
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(3.5, 0.08, 8, 64), glow(c, 2.5));
+  halo.position.y = 9; g.add(halo);
+  animators.push(t => { halo.rotation.x = Math.sin(t*0.6)*0.5; halo.rotation.y = t*0.8; beacon.material.emissiveIntensity = 2 + Math.sin(t*3); });
+  return 15.5;
+});
+
+// Marketing firm: glass tower + spinning billboard
+building("marketing", (g, c) => {
+  const glass = mat(0x8a3a78, { metalness:0.4, roughness:0.2 });
+  const a = box(3.5, 7, 3.5, glass); a.position.set(-1, 3.5, 0); g.add(a);
+  const b = box(2.5, 4.5, 2.5, glass); b.position.set(2, 2.25, 1); g.add(b);
+  const sign = new THREE.Group(); sign.position.set(-1, 8.6, 0); g.add(sign);
+  const canvas = document.createElement("canvas"); canvas.width = 256; canvas.height = 96;
+  const ctx = canvas.getContext("2d");
+  const tex = new THREE.CanvasTexture(canvas);
+  const words = ["GROW", "POST", "VIRAL", "LEADS", "BRAND"]; let wi = 0;
+  const paint = () => { ctx.fillStyle = "#2a0a24"; ctx.fillRect(0,0,256,96); ctx.fillStyle = hex(c);
+    ctx.font = "bold 54px system-ui"; ctx.textAlign = "center"; ctx.fillText(words[wi], 128, 68); tex.needsUpdate = true; };
+  paint(); setInterval(() => { wi = (wi + 1) % words.length; paint(); }, 2200);
+  const board = new THREE.Mesh(new THREE.BoxGeometry(4.5, 1.7, 0.2),
+    [mat(0x222222), mat(0x222222), mat(0x222222), mat(0x222222),
+     new THREE.MeshBasicMaterial({ map:tex }), new THREE.MeshBasicMaterial({ map:tex })]);
+  sign.add(board);
+  animators.push(t => { sign.rotation.y = t * 0.7; });
+  for (let i = 0; i < 6; i++) {
+    const heart = new THREE.Mesh(new THREE.OctahedronGeometry(0.25), glow(c, 2));
+    g.add(heart);
+    animators.push(t => { const p = (t*0.4 + i/6) % 1; heart.position.set(2 + Math.sin(i+t)*0.8, 4.5 + p*6, 1 + Math.cos(i)*0.8);
+      heart.scale.setScalar(1 - p); heart.rotation.y = t*2; });
+  }
+  return 9.5;
+});
+
+// Finance: bank with columns + spinning coins
+building("finance", (g, c) => {
+  const base = box(7, 0.8, 5, mat(0xd9d2bf)); base.position.y = 0.65; g.add(base);
+  for (let i = 0; i < 5; i++) {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.4, 4, 16), mat(0xece6d6));
+    col.position.set(-2.8 + i*1.4, 3.05, 2); col.castShadow = true; g.add(col);
+  }
+  const hall = box(6.4, 4, 3, mat(0xb9b2a0)); hall.position.set(0, 3.05, -0.3); g.add(hall);
+  const pediment = box(7.2, 0.5, 5.2, mat(0xe8e0cc)); pediment.position.y = 5.3; g.add(pediment);
+  const top = new THREE.Mesh(new THREE.ConeGeometry(4.2, 1.6, 4), mat(0xd9d2bf));
+  top.position.y = 6.35; top.rotation.y = Math.PI/4; top.scale.z = 0.7; g.add(top);
+  for (let i = 0; i < 3; i++) {
+    const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 0.18, 32), mat(c, { metalness:1, roughness:0.25, emissive:c, emissiveIntensity:0.8 }));
+    coin.rotation.x = Math.PI/2; g.add(coin);
+    animators.push(t => { coin.position.set(Math.cos(t*0.8 + i*2.1)*4.5, 8 + Math.sin(t*1.5+i)*0.5, Math.sin(t*0.8 + i*2.1)*4.5); coin.rotation.y = t*2.5; });
+  }
+  return 8.5;
+});
+
+// Trading floor: screens with live candles
+building("trader", (g, c) => {
+  const floor = box(6, 3.2, 4.5, mat(0x2f5a48, { metalness:0.3 })); floor.position.y = 1.85; g.add(floor);
+  const upper = box(4.5, 2.4, 3.5, mat(0x3b7059, { metalness:0.3 })); upper.position.y = 4.65; g.add(upper);
+  const canvas = document.createElement("canvas"); canvas.width = 512; canvas.height = 192;
+  const ctx = canvas.getContext("2d"), tex = new THREE.CanvasTexture(canvas);
+  let price = 100; const candles = [];
+  const tick = () => {
+    const o = price; price *= Math.exp((Math.random() - 0.48) * 0.03);
+    candles.push({ o, c:price, h:Math.max(o, price)*(1+Math.random()*0.01), l:Math.min(o, price)*(1-Math.random()*0.01) });
+    if (candles.length > 40) candles.shift();
+    const hi = Math.max(...candles.map(k => k.h)), lo = Math.min(...candles.map(k => k.l));
+    const y = v => 180 - (v - lo) / (hi - lo || 1) * 168;
+    ctx.fillStyle = "#03110b"; ctx.fillRect(0, 0, 512, 192);
+    candles.forEach((k, i) => { const x = 8 + i*12.4; ctx.strokeStyle = ctx.fillStyle = k.c >= k.o ? "#3ddc97" : "#ff5d6c";
+      ctx.beginPath(); ctx.moveTo(x+4, y(k.h)); ctx.lineTo(x+4, y(k.l)); ctx.stroke();
+      ctx.fillRect(x, Math.min(y(k.o), y(k.c)), 8, Math.max(2, Math.abs(y(k.o) - y(k.c)))); });
+    tex.needsUpdate = true;
+  };
+  for (let i = 0; i < 40; i++) tick();
+  setInterval(tick, 700);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 2.1), new THREE.MeshBasicMaterial({ map:tex }));
+  screen.position.set(0, 1.9, 2.27); g.add(screen);
+  const screen2 = screen.clone(); screen2.position.set(0, 1.9, -2.27); screen2.rotation.y = Math.PI; g.add(screen2);
+  const ticker = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.12, 8, 64), glow(c, 2));
+  ticker.rotation.x = Math.PI/2; ticker.position.y = 6.3; g.add(ticker);
+  const bull = new THREE.Mesh(new THREE.IcosahedronGeometry(0.7, 0), glow(c, 1.5));
+  bull.position.y = 7.5; g.add(bull);
+  animators.push(t => { bull.rotation.set(t, t*1.3, 0); bull.position.y = 7.5 + Math.sin(t*2)*0.3; });
+  return 8.5;
+});
+
+// Backtest lab: dome + hologram equity curves
+building("backtester", (g, c) => {
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(4, 32, 16, 0, Math.PI*2, 0, Math.PI/2),
+    mat(0x3a8fc0, { metalness:0.2, roughness:0.1, transparent:true, opacity:0.35 }));
+  dome.position.y = 0.3; dome.castShadow = true; g.add(dome);
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.8, 2.2, 16), mat(0x3a6f99));
+  core.position.y = 1.4; g.add(core);
+  const holo = new THREE.Group(); holo.position.y = 3.4; holo.scale.setScalar(1.5); g.add(holo);
+  for (let k = 0; k < 4; k++) {
+    const pts = []; let v = 0;
+    for (let i = 0; i <= 50; i++) { v += (Math.random() - 0.42) * 0.12; pts.push(new THREE.Vector3(-2 + i*0.08, v, 0)); }
+    const line = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 0.035, 5),
+      new THREE.MeshBasicMaterial({ color: k === 0 ? 0xffffff : c, transparent:true, opacity: k === 0 ? 1 : 0.6 }));
+    line.rotation.y = k * Math.PI / 4; holo.add(line);
+  }
+  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 3), mat(0x99aabb));
+  antenna.position.y = 5.5; g.add(antenna);
+  const dish = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 12), glow(c, 3)); dish.position.y = 7.1; g.add(dish);
+  animators.push(t => { holo.rotation.y = t * 0.6; });
+  return 7.5;
+});
+
+// ---------- data links (packets flowing to HQ) ----------
+const packets = [];
+for (const id of Object.keys(TEAM)) {
+  if (id === "manager") continue;
+  const a = new THREE.Vector3(...TEAM[id].pos).setY(0.6), b = new THREE.Vector3(0, 0.6, 0);
+  const mid = a.clone().lerp(b, 0.5).setY(9);
+  const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
+  const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.05, 6),
+    new THREE.MeshBasicMaterial({ color:TEAM[id].color, transparent:true, opacity:0.35 }));
+  island.add(tube);
+  for (let i = 0; i < 3; i++) {
+    const p = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 12), glow(TEAM[id].color, 3));
+    island.add(p); packets.push({ p, curve, off: i / 3, speed: 0.12 + Math.random()*0.05 });
+  }
+}
+
+// ---------- agents (little robots) ----------
+const bots = {};
+function makeBot(id) {
+  const t = TEAM[id], g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 0.7, 6, 16), mat(0xe9edf7, { roughness:0.3 }));
+  body.position.y = 0.95; body.castShadow = true; g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.42, 24, 16), mat(0xe9edf7, { roughness:0.3 }));
+  head.position.y = 1.95; head.castShadow = true; g.add(head);
+  const visor = new THREE.Mesh(new THREE.SphereGeometry(0.43, 24, 16, -0.9, 1.8, 1.1, 0.7), glow(t.color, 2.5));
+  visor.position.y = 1.95; g.add(visor);
+  const ant = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), glow(t.color, 3));
+  ant.position.y = 2.55; g.add(ant);
+  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.06, 6, 24), glow(t.color, 1.5));
+  belt.rotation.x = Math.PI/2; belt.position.y = 0.95; g.add(belt);
+  addLabel(g, t.name, 3.1, t.color);
+  const bEl = document.createElement("div"); bEl.className = "bubble";
+  const bubble = new CSS2DObject(bEl); bubble.position.set(0, 3.9, 0); g.add(bubble);
+  g.traverse(o => { if (o.isMesh) { o.userData.agent = id; clickable.push(o); } });
+  island.add(g);
+  const home = new THREE.Vector3(...t.pos).add(new THREE.Vector3(id === "manager" ? 3.5 : 0, 0.25, id === "manager" ? 3.5 : 5));
+  g.position.copy(home);
+  bots[id] = { g, bEl, home, target: home.clone(), wait: Math.random()*3, phase: Math.random()*10 };
+}
+Object.keys(TEAM).forEach(makeBot);
+
+function say(id, text) {
+  const b = bots[id]; if (!b) return;
+  b.bEl.textContent = text.length > 90 ? text.slice(0, 88) + "…" : text;
+  b.bEl.classList.add("show");
+  clearTimeout(b.bt); b.bt = setTimeout(() => b.bEl.classList.remove("show"), 5000);
+}
+
+function updateBots(dt, t) {
+  for (const [id, b] of Object.entries(bots)) {
+    const pos = b.g.position, to = b.target.clone().sub(pos); to.y = 0;
+    const dist = to.length();
+    if (dist > 0.1) {
+      const step = Math.min(dist, dt * 3.2);
+      pos.addScaledVector(to.normalize(), step);
+      b.g.rotation.y = Math.atan2(to.x, to.z);
+      b.g.children[0].position.y = 0.95 + Math.abs(Math.sin(t*10 + b.phase))*0.12;
+    } else {
+      b.wait -= dt;
+      b.g.children[0].position.y = 0.95 + Math.sin(t*2 + b.phase)*0.04;
+      if (b.wait <= 0) {
+        // wander near home, or (non-managers) walk a report over to HQ
+        if (id !== "manager" && Math.random() < 0.35 && b.target.distanceTo(b.home) < 4) {
+          const toHq = new THREE.Vector3(0, 0.25, 0).sub(b.home).normalize();
+          b.target = new THREE.Vector3(0, 0.25, 0).addScaledVector(toHq.negate(), 4.2);
+          b.wait = 2.5; say(id, "Report for Max 📄");
+        } else {
+          const ang = Math.random() * Math.PI * 2, r = 2 + Math.random() * 3.5;
+          b.target = b.home.clone().add(new THREE.Vector3(Math.cos(ang)*r, 0, Math.sin(ang)*r));
+          b.wait = 1.5 + Math.random() * 3;
+        }
+      }
+    }
+  }
+}
+
+// ---------- state from the Python agents ----------
+const DEMO = {
+  updated: null,
+  agents: {
+    manager:    { status:"demo mode", plan:"Run `python run.py cycle` to bring the team online. This panel will then show today's real morning plan." },
+    marketing:  { status:"waiting", plans:[] },
+    finance:    { status:"waiting" },
+    trader:     { status:"sim mode", mode:"sim", signals:[], account:{ cash:100000, equity:100000, positions:{} } },
+    backtester: { status:"waiting", results:[] },
+  },
+  feed: [{ t:"", agent:"manager", text:"Demo mode: start the agents with python run.py cycle" }],
+};
+let state = DEMO, live = false, lastFeedTop = "";
+
+async function refresh() {
+  try {
+    const r = await fetch("state.json?ts=" + Date.now(), { cache:"no-store" });
+    if (!r.ok) throw 0;
+    state = await r.json(); live = true;
+  } catch { state = DEMO; live = false; }
+  document.getElementById("dot").className = "dot" + (live ? " live" : "");
+  document.getElementById("status").textContent = live
+    ? `live · updated ${new Date(state.updated).toLocaleString()}` : "demo mode · no agent data yet";
+  renderFeed();
+  if (current) openPanel(current);
+}
+
+function renderFeed() {
+  const feed = state.feed || [];
+  document.getElementById("feed").innerHTML = feed.slice(0, 5).map(f => {
+    const t = TEAM[f.agent] || { name:f.agent, color:0xffffff };
+    const when = f.t ? new Date(f.t).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" }) : "";
+    return `<div><span style="color:var(--muted)">${when}</span> <b style="color:${hex(t.color)}">${t.name}</b> ${esc(f.text)}</div>`;
+  }).join("");
+  if (feed[0] && feed[0].t + feed[0].text !== lastFeedTop) {
+    lastFeedTop = feed[0].t + feed[0].text;
+    feed.slice(0, 5).reverse().forEach((f, i) => setTimeout(() => say(f.agent, f.text), i * 1200));
+  }
+}
+
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+const money = v => v == null ? "–" : "$" + Number(v).toLocaleString(undefined, { maximumFractionDigits:2 });
+const pct = v => `<span class="${v >= 0 ? "good" : "bad"}">${v >= 0 ? "+" : ""}${Number(v).toFixed(1)}%</span>`;
+
+const VIEWS = {
+  manager: a => `<h4>This morning's plan</h4><pre>${esc(a.plan || "No plan yet.")}</pre>`,
+  marketing: a => `<p>${a.clients ?? 0} client(s). Drafts only, nothing is posted automatically.</p>
+    ${(a.plans || []).map(p => `<div class="pill">${esc(p.client)}</div> <code>${esc(p.file)}</code>`).join("<br>")}`,
+  finance: a => `<table><tr><th>Income</th><td>${money(a.income)}</td></tr><tr><th>Expenses</th><td>${money(a.expenses)}</td></tr>
+    <tr><th>Net</th><td>${money(a.net)}</td></tr><tr><th>Sim trading P&L</th><td>${money(a.trading_pnl_sim)}</td></tr>
+    ${Object.entries(a.by_category || {}).map(([k, v]) => `<tr><th>${esc(k)}</th><td>${money(v)}</td></tr>`).join("")}</table>
+    ${a.tips ? `<h4>Money moves</h4><pre>${esc(a.tips)}</pre>` : ""}`,
+  trader: a => `<p><span class="pill">${esc((a.mode || "sim").toUpperCase())}</span> ${a.mode === "live" ? '<b class="bad">REAL MONEY</b>' : "no real money"}</p>
+    <table><tr><th>Cash</th><td>${money(a.account?.cash)}</td></tr><tr><th>Equity</th><td>${money(a.account?.equity)}</td></tr></table>
+    <table><tr><th>Symbol</th><th>Strategy</th><th>Signal</th><th>Held</th></tr>
+    ${(a.signals || []).map(s => `<tr><td>${esc(s.symbol)}</td><td>${esc(s.strategy)}</td><td>${esc(s.signal)}</td><td>${a.account?.positions?.[s.symbol] ?? 0}</td></tr>`).join("")}</table>`,
+  backtester: a => `<table><tr><th>Symbol</th><th>Best strategy</th><th>Net</th><th>Out-of-sample</th><th></th></tr>
+    ${(a.results || []).map(r => `<tr><td>${esc(r.symbol)}</td><td>${esc(r.best.strategy)}</td><td>${pct(r.best.net_profit_pct)}</td>
+      <td>${pct(r.out_of_sample_pct)}</td><td>${r.approved_for_trading ? "✅" : "❌"}</td></tr>`).join("")}</table>
+    <p style="color:var(--muted)">Each winner is exported as Pine Script in <code>data/runtime/backtests/pine/</code>. Paste it into TradingView's Pine Editor to confirm in the Strategy Tester.</p>`,
+};
+
+let current = null;
+function openPanel(id) {
+  current = id;
+  const t = TEAM[id], a = (state.agents || {})[id] || {};
+  const el = document.getElementById("panel");
+  el.style.display = "block";
+  el.innerHTML = `<button class="close" onclick="window.closePanel()">✕</button>
+    <h2 style="color:${hex(t.color)}">${t.name}</h2><div class="role">${t.role} · <span class="pill">${esc(a.status || "idle")}</span></div>
+    ${VIEWS[id](a)}`;
+}
+window.closePanel = () => { current = null; document.getElementById("panel").style.display = "none"; };
+
+function focus(id) {
+  const p = new THREE.Vector3(...TEAM[id].pos);
+  controls.autoRotate = false;
+  flyTo = { target: p.clone().setY(3), cam: p.clone().add(new THREE.Vector3(10, 11, 14)), t: 0 };
+  openPanel(id);
+}
+let flyTo = null;
+
+document.getElementById("roster").innerHTML = Object.entries(TEAM).map(([id, t]) =>
+  `<button data-id="${id}"><i style="background:${hex(t.color)}"></i>${t.name} · ${t.role}</button>`).join("");
+document.getElementById("roster").addEventListener("click", e => { const b = e.target.closest("button"); if (b) focus(b.dataset.id); });
+
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+let downAt = null;
+renderer.domElement.addEventListener("pointerdown", e => downAt = [e.clientX, e.clientY]);
+renderer.domElement.addEventListener("pointerup", e => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+  mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const hit = ray.intersectObjects(clickable, false)[0];
+  if (hit) focus(hit.object.userData.agent);
+});
+
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight);
+});
+
+// ---------- loop ----------
+const clock = new THREE.Clock();
+function frame(dt, t) {
+  animators.forEach(f => f(t));
+  packets.forEach(k => { const u = (t * k.speed + k.off) % 1; k.p.position.copy(k.curve.getPoint(u)); });
+  updateBots(dt, t);
+  if (flyTo) {
+    flyTo.t = Math.min(1, flyTo.t + dt * 1.2);
+    controls.target.lerp(flyTo.target, flyTo.t * 0.15);
+    camera.position.lerp(flyTo.cam, flyTo.t * 0.15);
+    if (flyTo.t >= 1) flyTo = null;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+  labels.render(scene, camera);
+}
+window.__frame = frame; // lets tests render a single frame
+renderer.setAnimationLoop(() => { const dt = Math.min(clock.getDelta(), 0.05); frame(dt, clock.elapsedTime); });
+
+refresh();
+setInterval(refresh, 10000);
+</script>
+</body>
+</html>

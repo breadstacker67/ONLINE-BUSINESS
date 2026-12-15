@@ -78,6 +78,21 @@ Pine files land in `data/runtime/backtests/pine/`. Open TradingView → Pine Edi
 A strategy is approved for trading only if it made money on the last 30% of the data it was
 **not** tuned on and took at least 5 trades. Past results do not guarantee future ones.
 
+## TopstepX in the Backtesting Lab
+
+Bea can pull futures prices and your account list from TopstepX (ProjectX API). The connection
+is **read-only**: the client only allows login, account search, contract search and price history,
+and refuses order and position endpoints before any request is sent. Nothing is ever traded on TopstepX.
+
+1. Copy `PROJECTX_USERNAME` and `PROJECTX_API_KEY` from your projectx-mcp `.env` into this repo's `.env`
+   (or make a key at topstepx.com → Settings → API).
+2. Check it: `python run.py topstepx` lists your accounts and fetches a few MNQ bars.
+3. Pick the futures and bar size in `data/settings.json` → `"topstepx": {"symbols": ["MNQ", "MES"], "timeframe": "5m"}`.
+4. Every `python run.py cycle` now backtests those on TopstepX data. Results show in the Day Trading office
+   with a TSX tag; they are research only and are never handed to Tess to trade.
+
+One-off test: `python run.py backtest --source topstepx:MNQ:5m`
+
 ## Trading safety
 
 * `sim` (default): local fake account in `data/runtime/sim_account.json`.

@@ -73,6 +73,7 @@ def run(strategy, bars, capital: float = 10_000, commission_pct: float = 0.05) -
         peak = max(peak, v)
         max_dd = max(max_dd, (peak - v) / peak if peak else 0)
     rets = [equity[i] / equity[i - 1] - 1 for i in range(1, len(equity)) if equity[i - 1]]
+    periods = periods_per_year(bars)
     mean = sum(rets) / len(rets) if rets else 0
     sd = math.sqrt(sum((r - mean) ** 2 for r in rets) / len(rets)) if rets else 0
     return Result(
@@ -83,9 +84,19 @@ def run(strategy, bars, capital: float = 10_000, commission_pct: float = 0.05) -
         win_rate=len(wins) / len(trades) * 100 if trades else 0.0,
         profit_factor=(sum(wins) / sum(losses)) if losses and sum(losses) else float(len(wins) > 0) * 99,
         max_drawdown_pct=max_dd * 100,
-        sharpe=(mean / sd * math.sqrt(252)) if sd else 0.0,
+        sharpe=(mean / sd * math.sqrt(periods)) if sd else 0.0,
         equity=equity, trade_log=trades,
     )
+
+
+def periods_per_year(bars) -> float:
+    """252 for daily bars; for intraday bars, assume ~23 trading hours a day (futures)."""
+    try:
+        gaps = sorted((bars[i]["time"] - bars[i - 1]["time"]).total_seconds() for i in range(1, len(bars)))
+        step = gaps[len(gaps) // 2]
+    except (TypeError, AttributeError, IndexError):
+        return 252
+    return 252 if step >= 86400 * 0.9 else 252 * 23 * 3600 / max(step, 1)
 
 
 def walk_forward(strategy, bars, split: float = 0.7, **kw) -> tuple[Result, Result]:

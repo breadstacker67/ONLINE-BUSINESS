@@ -509,8 +509,11 @@ const VIEWS = {
     <table><tr><th>Cash</th><td>${money(a.account?.cash)}</td></tr><tr><th>Equity</th><td>${money(a.account?.equity)}</td></tr></table>
     <table><tr><th>Symbol</th><th>Strategy</th><th>Signal</th><th>Held</th></tr>
     ${(a.signals || []).map(s => `<tr><td>${esc(s.symbol)}</td><td>${esc(s.strategy)}</td><td>${esc(s.signal)}</td><td>${a.account?.positions?.[s.symbol] ?? 0}</td></tr>`).join("")}</table>`,
-  backtester: a => `<table><tr><th>Symbol</th><th>Best strategy</th><th>Net</th><th>Out-of-sample</th><th></th></tr>
-    ${(a.results || []).map(r => `<tr><td>${esc(r.symbol)}</td><td>${esc(r.best.strategy)}</td><td>${pct(r.best.net_profit_pct)}</td>
+  backtester: a => `${a.topstepx?.connected
+      ? `<p><span class="pill good">TopstepX connected</span> read-only · ${(a.topstepx.accounts || []).map(x => `${esc(x.name)} ${money(x.balance)}`).join(" · ")}</p>`
+      : `<p><span class="pill">TopstepX not connected</span></p>`}
+    <table><tr><th>Symbol</th><th>Best strategy</th><th>Net</th><th>Out-of-sample</th><th></th></tr>
+    ${(a.results || []).map(r => `<tr><td>${esc(r.symbol)}${r.venue === "TopstepX" ? ' <span class="pill">TSX</span>' : ""}</td><td>${esc(r.best.strategy)}</td><td>${pct(r.best.net_profit_pct)}</td>
       <td>${pct(r.out_of_sample_pct)}</td><td>${r.approved_for_trading ? "✅" : "❌"}</td></tr>`).join("")}</table>
     <p style="color:var(--muted)">Each winner is exported as Pine Script in <code>data/runtime/backtests/pine/</code>. Paste it into TradingView's Pine Editor to confirm in the Strategy Tester.</p>`,
 };
@@ -601,7 +604,7 @@ function headTask(id) {
     case "manager": return a.plan ? "Morning plan ready" : "Planning your day";
     case "marketing": return a.plans?.length ? `Drafted ${a.plans.length} content plan${a.plans.length > 1 ? "s" : ""}` : "Planning content";
     case "finance": return a.net != null ? `Books · net ${money(a.net)}` : "Balancing the books";
-    case "backtester": { const r = a.results || []; return r.length ? `${r.filter(x => x.approved_for_trading).length}/${r.length} strategies approved` : "Testing strategies"; }
+    case "backtester": { const r = a.results || []; if (a.topstepx?.connected) return `TopstepX · ${r.filter(x => x.venue === "TopstepX").length} futures tested`; return r.length ? `${r.filter(x => x.approved_for_trading).length}/${r.length} strategies approved` : "Testing strategies"; }
     case "trader": return a.account ? `${(a.mode || "sim").toUpperCase()} · equity ${money(a.account.equity)}` : "Watching the market";
   }
   return a.status || "idle";
@@ -628,7 +631,8 @@ function deptStats(id) {
     S("Scheduled", 0, "this week", "#25f4ee"), S("Needs your OK", pend, "before publishing", "#ff4fa3")];
   const r = A.backtester?.results || [], acct = A.trader?.account || {};
   return [S("Equity", money(acct.equity), (A.trader?.mode || "sim") + " account", "#3ddc97"), S("Cash", money(acct.cash), "available", "#41c7ff"),
-    S("Positions", Object.keys(acct.positions || {}).length, "open now", "#f5b942"), S("Approved strategies", `${r.filter(x => x.approved_for_trading).length}/${r.length}`, "passed out-of-sample", "#a78bfa")];
+    S("Positions", Object.keys(acct.positions || {}).length, "open now", "#f5b942"), S("Approved strategies", `${r.filter(x => x.approved_for_trading).length}/${r.length}`, "passed out-of-sample", "#a78bfa"),
+    S("TopstepX", A.backtester?.topstepx?.connected ? "Connected" : "Off", A.backtester?.topstepx?.connected ? `${A.backtester.topstepx.accounts.length} account(s) · read-only` : "add keys to .env", "#ff8a3c")];
 }
 
 function deptPipeline(id) {
@@ -639,7 +643,9 @@ function deptPipeline(id) {
     return [P("TikTok", "drafts", "#25f4ee"), P("Instagram", "drafts", "#ff4fa3"), P("X", "drafts", "#9aa4ff"), P("YouTube", "soon", "#ff4f4f")]; }
   if (id === "studio") return [P("YouTube", "0 videos", "#ff4f4f"), P("Shorts", "0 posts", "#ff8a3c"), P("TikTok", "0 posts", "#25f4ee"), P("Reels", "0 posts", "#ff4fa3")];
   if (id === "finance") return Object.entries(A.finance?.by_category || {}).slice(0, 4).map(([k, v], i) => P(k, money(v), ["#f5b942", "#ff5fa2", "#41c7ff", "#a78bfa"][i]));
-  return (A.trader?.signals || []).map(sg => P(`${sg.symbol} · ${sg.strategy}`, sg.signal.toUpperCase(), sg.signal === "long" ? "#3ddc97" : sg.signal === "short" ? "#ff5d6c" : "#8f89b8"));
+  const tsx = (A.backtester?.topstepx?.accounts || []).map(x => P(`TopstepX · ${x.name}`, money(x.balance), "#ff8a3c"));
+  const tsxTests = (A.backtester?.results || []).filter(x => x.venue === "TopstepX").map(x => P(`${x.symbol} · ${x.best.strategy}`, `OOS ${x.out_of_sample_pct >= 0 ? "+" : ""}${x.out_of_sample_pct}%`, x.out_of_sample_pct >= 0 ? "#3ddc97" : "#ff5d6c"));
+  return [...tsx, ...tsxTests, ...(A.trader?.signals || []).map(sg => P(`${sg.symbol} · ${sg.strategy}`, sg.signal.toUpperCase(), sg.signal === "long" ? "#3ddc97" : sg.signal === "short" ? "#ff5d6c" : "#8f89b8"))];
 }
 
 function renderOffice() {
@@ -670,7 +676,7 @@ function renderOffice() {
       </div></div>
       <div>
         <div class="o-stats">${deptStats(id).map((s, i) => `<div class="o-card o-stat"><div class="o-mono">${esc(s.k)}</div><div class="v">${esc(s.v)}</div><div class="d">${esc(s.d)}</div>${spark(s.c, i + 1)}</div>`).join("")}</div>
-        <div class="o-mono">${id === "trading" ? "Signals" : id === "studio" ? "Content pipeline" : id === "finance" ? "Spending by category" : id === "manager" ? "Departments" : "Content pipeline"}</div>
+        <div class="o-mono">${id === "trading" ? "TopstepX · backtests · signals" : id === "studio" ? "Content pipeline" : id === "finance" ? "Spending by category" : id === "manager" ? "Departments" : "Content pipeline"}</div>
         <div class="o-pipe">${pipe.length ? pipe.map(p => `<div class="o-pc" style="--c:${p.c}"><div class="k">${esc(p.k)}</div><div class="n">${esc(p.n)}</div></div>`).join("") : '<div class="o-note">Nothing yet. Run <code>python run.py cycle</code>.</div>'}</div>
         <div class="o-floor">${people.map((a, i) => deskHTML(a, i < heads.length)).join("")}${empties.map(e => deskHTML(e, false)).join("")}</div>
       </div>

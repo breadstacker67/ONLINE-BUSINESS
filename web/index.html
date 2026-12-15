@@ -31,6 +31,26 @@
     font:12px/1.6 ui-monospace,monospace; }
   #feed div { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #feed b { font-weight:600; }
+  #money { top:16px; right:16px; width:330px; padding:12px 14px; }
+  #money .mh { display:flex; align-items:center; gap:6px; margin-bottom:8px; }
+  #money .mh b { font-size:13px; letter-spacing:.04em; flex:1; white-space:nowrap; }
+  #money .tabs button, #money .add { all:unset; cursor:pointer; font:11px ui-monospace,monospace; padding:3px 7px; border-radius:7px; color:var(--muted); }
+  #money .tabs button.on { background:rgba(255,255,255,.12); color:var(--text); }
+  #money .add { background:#3ddc97; color:#08131f; font-weight:700; }
+  #money .big { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-bottom:8px; }
+  #money .big div { background:rgba(255,255,255,.05); border-radius:10px; padding:7px 8px; }
+  #money .big span { display:block; font:10px ui-monospace,monospace; color:var(--muted); text-transform:uppercase; }
+  #money .big strong { font-size:16px; }
+  #money table { width:100%; border-collapse:collapse; font-size:12px; }
+  #money td { padding:3px 2px; border-top:1px solid var(--line); } #money td:not(:first-child) { text-align:right; font-variant-numeric:tabular-nums; }
+  #money .sim { margin-top:8px; font-size:11px; color:var(--muted); border:1px dashed var(--line); border-radius:8px; padding:6px 8px; }
+  #money form { display:none; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px; }
+  #money form.open { display:grid; }
+  #money form input, #money form select { background:rgba(0,0,0,.35); border:1px solid var(--line); color:var(--text); border-radius:8px; padding:6px 8px; font:12px ui-sans-serif,system-ui; min-width:0; }
+  #money form .full { grid-column:1 / -1; }
+  #money form button { background:#7c9cff; color:#0b0820; border:0; border-radius:8px; padding:6px; font-weight:700; cursor:pointer; }
+  #money .msg { font-size:11px; color:var(--muted); margin-top:6px; }
+  body.panel-open #money { display:none; }
   #roster { top:92px; left:16px; padding:8px; display:flex; flex-direction:column; gap:4px; }
   #roster button { all:unset; cursor:pointer; padding:6px 10px; border-radius:8px; font-size:13px; display:flex; gap:8px; align-items:center; }
   #roster button:hover { background:rgba(255,255,255,.06); }
@@ -130,6 +150,7 @@
 <div id="title" class="hud"><h1>AI ECOSYSTEM</h1><div class="sub"><span class="dot" id="dot"></span><span id="status">loading…</span></div></div>
 <div id="roster" class="hud"></div>
 <div id="panel" class="hud"></div>
+<div id="money" class="hud"></div>
 <div id="feed" class="hud"></div>
 <div id="office"></div>
 
@@ -471,9 +492,62 @@ async function refresh() {
   document.getElementById("status").textContent = live
     ? `live · updated ${new Date(state.updated).toLocaleString()}` : "demo mode · no agent data yet";
   renderFeed();
+  loadMoney();
   if (current) openPanel(current);
   if (officeDept) renderOffice();
 }
+
+// ---------- revenue / profit (real money from state/ledger.csv; trading practice shown apart) ----------
+let moneyPeriod = "month", moneyFormOpen = false, moneyMsg = "";
+async function loadMoney() {
+  try { const r = await fetch("api/money", { cache:"no-store" }); if (r.ok) { state.money = await r.json(); } } catch {}
+  renderMoney();
+}
+function renderMoney() {
+  const el = document.getElementById("money"), m = state.money;
+  const keep = moneyFormOpen ? Object.fromEntries([...el.querySelectorAll("form [name]")].map(i => [i.name, i.type === "checkbox" ? i.checked : i.value])) : null;
+  if (!m || m.error || !m.totals) {
+    el.innerHTML = `<div class="mh"><b>REVENUE · PROFIT</b></div><div class="msg">Run <code>python run.py serve</code> to see and log your money.</div>`; return;
+  }
+  const t = m.totals[moneyPeriod], col = v => v > 0 ? "good" : v < 0 ? "bad" : "";
+  const fmt = v => (v < 0 ? "-" : "") + "$" + Math.abs(v).toLocaleString(undefined, { maximumFractionDigits:2 });
+  const tp = m.trading_practice || {};
+  el.innerHTML = `
+    <div class="mh"><b>REVENUE · PROFIT</b><span class="tabs">${[["today","Today"],["month","Month"],["all_time","All time"]].map(([k, l]) =>
+      `<button data-p="${k}" class="${k === moneyPeriod ? "on" : ""}">${l}</button>`).join("")}</span></div>
+    <div class="big"><div><span>Revenue</span><strong class="good">${fmt(t.revenue)}</strong></div>
+      <div><span>Costs</span><strong class="bad">${fmt(t.costs)}</strong></div>
+      <div><span>Profit</span><strong class="${col(t.profit)}">${fmt(t.profit)}</strong></div></div>
+    <table>${Object.values(m.by_department).map(d => { const p = d[moneyPeriod];
+      return `<tr><td>${esc(d.name)}</td><td class="good">${fmt(p.revenue)}</td><td class="bad">${p.costs ? "-" + fmt(p.costs) : "$0"}</td><td class="${col(p.profit)}"><b>${fmt(p.profit)}</b></td></tr>`; }).join("")}</table>
+    <div class="sim">Trading practice (not real money): sim P&amp;L ${tp.sim_pnl == null ? "–" : fmt(tp.sim_pnl)}${tp.backtest_net != null ? ` · ${esc(tp.backtest_label || "backtest")} ${fmt(tp.backtest_net)}` : ""}</div>
+    <div class="msg">Subscriptions ${fmt(m.monthly_subscriptions || 0)}/mo · <button class="add" id="money-add">+ Log income / cost</button></div>
+    <form id="money-form" class="${moneyFormOpen ? "open" : ""}">
+      <select name="kind"><option value="income">Income</option><option value="cost">Cost</option></select>
+      <input name="amount" type="number" min="0" step="0.01" placeholder="Amount $" required>
+      <input name="description" class="full" placeholder="What was it? (Client payment, Higgsfield…)" required>
+      <select name="department"><option value="marketing">Marketing</option><option value="trading">Trading</option><option value="finance">Finance</option><option value="hq">HQ</option></select>
+      <label style="font-size:12px;align-self:center"><input name="monthly" type="checkbox"> Every month</label>
+      <button class="full">Save</button>
+    </form>${moneyMsg ? `<div class="msg">${esc(moneyMsg)}</div>` : ""}`;
+  if (keep) for (const [k, v] of Object.entries(keep)) { const i = el.querySelector(`form [name="${k}"]`); if (i) { if (i.type === "checkbox") i.checked = v; else i.value = v; } }
+}
+document.getElementById("money").addEventListener("click", e => {
+  const tab = e.target.closest("button[data-p]");
+  if (tab) { moneyPeriod = tab.dataset.p; renderMoney(); }
+  if (e.target.id === "money-add") { moneyFormOpen = !moneyFormOpen; moneyMsg = ""; renderMoney(); }
+});
+document.getElementById("money").addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = new FormData(e.target), body = Object.fromEntries(f.entries());
+  body.monthly = f.get("monthly") === "on"; body.amount = Number(body.amount);
+  try {
+    const r = await fetch("api/money", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body) });
+    const out = await r.json(); if (!r.ok) throw new Error(out.error);
+    state.money = out.summary; moneyFormOpen = false; moneyMsg = `Saved ${body.kind} $${body.amount} for ${body.department}.`;
+  } catch (err) { moneyMsg = "Couldn't save: " + (err.message || "start the site with python run.py serve"); }
+  renderMoney();
+});
 
 function renderFeed() {
   const feed = state.feed || [];
@@ -767,7 +841,7 @@ const agentSection = (id, big) => {
 function openPanel(id) {
   current = id;
   const el = document.getElementById("panel");
-  el.style.display = "block";
+  el.style.display = "block"; document.body.classList.add("panel-open");
   const d = DEPTS[id];
   const body = d && d.members.length > 1
     ? `<h2 style="color:${hex(d.color)}">${d.title}</h2><div class="role">${d.members.map(m => TEAM[m].name).join(" & ")}</div>`
@@ -775,7 +849,7 @@ function openPanel(id) {
     : agentSection(d ? d.members[0] : id, true);
   el.innerHTML = `<button class="close" onclick="window.closePanel()">✕</button>${body}`;
 }
-window.closePanel = () => { current = null; document.getElementById("panel").style.display = "none"; };
+window.closePanel = () => { current = null; document.getElementById("panel").style.display = "none"; document.body.classList.remove("panel-open"); };
 
 function focus(id) {
   const p = new THREE.Vector3(...(DEPTS[id] || DEPTS[TEAM[id].dept]).pos);

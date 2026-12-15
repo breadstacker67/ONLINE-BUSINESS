@@ -8,6 +8,7 @@
   python run.py topstepx         check the read-only TopstepX connection
   python run.py backtest --source topstepx:MNQ:5m   backtest on TopstepX futures data
   python run.py lab              ICT Silver Bullet on MNQ from your newest TradingView export (+ Topstep check)
+  python run.py money            revenue / costs / profit  (money add cost 19 Higgsfield --dept marketing --monthly)
   python run.py max              chat with Max at Headquarters (or: python run.py max "add a Thumbnail agent to marketing")
 """
 from __future__ import annotations
@@ -69,6 +70,30 @@ def cmd_backtest(args) -> None:
               f"{r.win_rate:>8.1f}{r.profit_factor:>7.2f}{r.max_drawdown_pct:>9.1f}{r.sharpe:>8.2f}")
     best = next(s for s in default_lineup() if s.name == results[0].strategy)
     print(f"\nPine Script for the top strategy (paste into TradingView > Pine Editor):\n\n{best.pine()}")
+
+
+def cmd_money(args) -> None:
+    from ecosystem import money
+    if args.action == "add":
+        try:
+            row = money.add(args.kind, args.amount, " ".join(args.description), args.dept, args.date, args.monthly)
+        except (ValueError, TypeError) as exc:
+            sys.exit(f"Couldn't log that: {exc}")
+        print(f"Logged {row['kind']} ${row['amount']:,.2f} for {row['department']}: {row['description']}"
+              + (" (every month)" if row["repeat"] else ""))
+    s = money.summary()
+    print(f"\n{'':<20}{'revenue':>12}{'costs':>12}{'profit':>12}")
+    for label, key in (("Today", "today"), ("This month", "month"), ("All time", "all_time")):
+        t = s["totals"][key]
+        print(f"{label:<20}{t['revenue']:>12,.2f}{t['costs']:>12,.2f}{t['profit']:>12,.2f}")
+    print("\nThis month by department:")
+    for d in s["by_department"].values():
+        m = d["month"]
+        print(f"  {d['name']:<18}{m['revenue']:>12,.2f}{m['costs']:>12,.2f}{m['profit']:>12,.2f}")
+    tp = s["trading_practice"]
+    if tp.get("sim_pnl") is not None:
+        print(f"\nTrading sim P&L ${tp['sim_pnl']:,.2f} ({tp['label']})")
+    print(f"\nLedger: {money.path()}")
 
 
 def cmd_lab(args) -> None:
@@ -133,6 +158,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path.startswith("/api/max"):
             from ecosystem import hq
             return self._json({"history": hq.history()[-40:]})
+        if self.path.startswith("/api/money"):
+            from ecosystem import money
+            return self._json(money.summary())
         if self.path.startswith("/api/tasks"):
             from ecosystem import firm
             brief = firm.STATE / "brief.md"
@@ -142,6 +170,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
+        if self.path.startswith("/api/money"):
+            from ecosystem import money
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                row = money.add(body["kind"], body["amount"], body.get("description", ""),
+                                body.get("department", "hq"), body.get("date") or None, bool(body.get("monthly")))
+            except (KeyError, ValueError, TypeError, json.JSONDecodeError) as exc:
+                return self._json({"error": str(exc)}, 400)
+            return self._json({"row": row, "summary": money.summary()})
         if self.path.startswith("/api/max"):
             from ecosystem import hq
             try:
@@ -200,6 +237,14 @@ def main() -> None:
     tx = sub.add_parser("topstepx", help="check the TopstepX connection (read-only)")
     tx.add_argument("--symbol", default="MNQ")
     tx.add_argument("--timeframe", default="5m")
+    mo = sub.add_parser("money", help="revenue, costs and profit; log income or costs")
+    mo.add_argument("action", nargs="?", choices=["show", "add"], default="show")
+    mo.add_argument("kind", nargs="?", help="income or cost")
+    mo.add_argument("amount", nargs="?", type=float)
+    mo.add_argument("description", nargs="*")
+    mo.add_argument("--dept", default="hq", help="marketing, trading, finance or hq")
+    mo.add_argument("--monthly", action="store_true", help="repeats every month (subscriptions)")
+    mo.add_argument("--date", help="YYYY-MM-DD (default today)")
     lb = sub.add_parser("lab", help="futures backtests (ICT Silver Bullet) on TradingView exports")
     lb.add_argument("--source", help="CSV path, 'tradingview' (newest in inputs/tradingview/), yahoo:MNQ=F:5m, demo-intraday:MNQ")
     lb.add_argument("--setup", help="silver_bullet")
@@ -217,6 +262,10 @@ def main() -> None:
             cmd_backtest(args)
         elif args.cmd == "topstepx":
             cmd_topstepx(args)
+        elif args.cmd == "money":
+            if args.action == "add" and (not args.kind or args.amount is None):
+                sys.exit('usage: python run.py money add income 250 "Client payment" --dept marketing')
+            cmd_money(args)
         elif args.cmd == "lab":
             cmd_lab(args)
         elif args.cmd == "max":

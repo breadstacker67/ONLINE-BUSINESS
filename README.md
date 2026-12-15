@@ -16,6 +16,22 @@ Backtesting Lab, and approved strategies cross the skybridge to Tess on the trad
 
 ![3D world](docs/world.png)
 
+## Revenue and profit
+
+The top-right panel on the island shows **revenue, costs and profit** for today, this month and all time, split by
+department (AI Marketing Firm, Day Trading, Finance, Headquarters). Trading sim/practice P&L and backtests are shown
+underneath, labeled as not real money, and never counted as revenue.
+
+Log money three ways (it's bookkeeping only; nothing moves money):
+
+* **On the page:** *+ Log income / cost* (tick *Every month* for subscriptions). Needs `python run.py serve`.
+* **Terminal:** `python run.py money add income 250 "Client payment" --dept marketing`,
+  `python run.py money add cost 19 Higgsfield --dept marketing --monthly`, or `python run.py money` to see the totals.
+* **Max:** "log income 250 from client X for marketing", "log cost 19 Higgsfield monthly for marketing", "how much profit?"
+
+The books live in `state/ledger.csv` on your computer (not committed). It starts with Higgsfield ($19/mo) and a
+Claude subscription ($20/mo placeholder): edit those amounts to match your plans.
+
 ## Talk to Max (Headquarters)
 
 Max runs the whole company for you. Open the **Headquarters** office on the dashboard and type in **Chat with Max**,

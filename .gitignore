@@ -17,3 +17,4 @@ inputs/**/*
 !inputs/*/*/
 state/cron.log
 state/max_chat.json
+state/ledger.csv

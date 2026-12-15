@@ -26,20 +26,57 @@ approval queue with Approve / Hold buttons, and a live activity feed. Press Esc 
 
 ### The AI Marketing Firm team (YouTube, Shorts, TikTok, Instagram, X)
 
-Every cycle Maya runs her 8 agents in order for each client in `data/marketing/clients.json`, each building on the last:
+Each member of the firm is a Claude Code subagent in `.claude/agents/<name>.md`, with only the tools it needs.
+Their desks on the dashboard show each agent's live status from `state/tasks.json`.
 
 | Agent | Does | Reads |
 |---|---|---|
-| Scout | 5 topics and hooks for the week | the client's audience and channels |
-| Writer | 3 short-video scripts + captions | Scout's topics |
-| Designer | thumbnail briefs + AI image prompts | Writer's scripts |
-| Clipper | best moments to cut into clips | transcripts in `data/marketing/videos/*.txt` |
-| Editor | edit plan, on-screen captions, pacing | scripts + clips |
-| Publisher | 7-day posting schedule → **Needs your OK** | scripts |
-| Community | reply drafts → **Needs your OK** | `data/marketing/inbox.json` |
-| Analyst | weekly report + 3 decisions | `data/marketing/metrics.csv` |
+| Maya (Manager) | plans the cycle, reviews everything, writes `state/brief.md` | every agent's output |
+| Analyst | weekly report + what to change | `inputs/metrics/<client>/*.csv` |
+| Scout | trending topics, sounds and hooks | the client brief, the web |
+| Writer | scripts, hooks and captions | Scout's topics |
+| Clipper | cuts long footage into clips with ffmpeg | `inputs/footage/<client>/` (shows *Waiting for input* when empty) |
+| Editor | captions, pacing, final cuts | scripts + clips |
+| Designer | thumbnails, covers, AI image prompts | scripts + the brand |
+| Publisher | posting calendar → **Needs your OK** | finished pieces |
+| Community | reply drafts → **Needs your OK** | `inputs/comments/<client>/` |
 
-Their work lands in `data/runtime/marketing/<client>/<date>/<agent>.md`. Nothing is posted or sent.
+**Handoff order** (`/run-cycle`): Analyst → Maya (plan) → Scout → Writer → Clipper → Editor + Designer → Publisher → Community → Maya (review + brief).
+
+Every agent reads `clients/<client>/brief.md` first, updates its status in `state/tasks.json`,
+saves work to `outputs/<agent>/`, and appends one line per action to `state/log.jsonl`
+(schemas in `state/README.md`). **No agent posts, publishes, sends DMs or emails, or contacts anyone.**
+Anything external goes to `state/approvals.json` and waits for you.
+
+#### Run a cycle
+
+In Claude Code, from the repo folder:
+
+```
+/run-cycle               # every client whose brief says "Status: active"
+/run-cycle ai-what-if    # one client
+```
+
+Run it unattended (shown here, not installed for you):
+
+```bash
+claude -p "/run-cycle"
+# daily at 7 AM with cron (crontab -e):
+# 0 7 * * * cd ~/Documents/ONLINE-BUSINESS && claude -p "/run-cycle" >> state/cron.log 2>&1
+```
+
+No Claude Code? `python run.py cycle` runs a simpler built-in version of the same handoff order.
+
+#### Add a client
+
+Copy `clients/example/brief.md` to `clients/<client-name>/brief.md`, fill it in, and set `Status: active`.
+Drop raw footage in `inputs/footage/<client-name>/`, comment exports in `inputs/comments/<client-name>/`
+and metrics CSVs in `inputs/metrics/<client-name>/`. The first client is `clients/ai-what-if/`.
+
+#### Add an agent to the firm
+
+Add `.claude/agents/<name>.md` (copy one of the others and keep the shared rules block), give it a place in
+`.claude/commands/run-cycle.md`, and add a desk for it in `data/org.json` (below) with id `mkt-<name>`.
 
 ### Add an agent to a department
 
@@ -56,7 +93,7 @@ Open `data/org.json` and add an entry to that department's `workers` list:
 ### Approvals
 
 Agents never post, send, spend or trade real money on their own. They file the request in
-`data/runtime/approvals.json`, it shows up under **Needs your OK**, and your Approve / Hold choice is saved there.
+`state/approvals.json`, it shows up under **Needs your OK**, and your Approve / Hold choice is saved there.
 The buttons need the site to be running through `python run.py serve`.
 
 ## Quick start

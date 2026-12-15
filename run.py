@@ -86,7 +86,7 @@ def cmd_topstepx(args) -> None:
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
-    """Serves web/ plus a tiny API: GET /api/org, GET/POST /api/approvals."""
+    """Serves web/ plus a tiny API: GET /api/org, GET /api/tasks, GET/POST /api/approvals."""
 
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=str(config.WEB), **kw)
@@ -104,6 +104,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self._json(json.loads((config.DATA / "org.json").read_text()))
         if self.path.startswith("/api/approvals"):
             return self._json(approvals.load())
+        if self.path.startswith("/api/tasks"):
+            from ecosystem import firm
+            brief = firm.STATE / "brief.md"
+            return self._json({**firm.load_tasks(), "plans_drafted": firm.plans_drafted(),
+                               "brief": brief.read_text() if brief.exists() else "",
+                               "clients": [{k: c[k] for k in ("slug", "name", "status")} for c in firm.clients(True)]})
         return super().do_GET()
 
     def do_POST(self):

@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from . import config
 
-PATH = config.RUNTIME / "approvals.json"
+PATH = config.ROOT / "state" / "approvals.json"  # shared with the Claude Code agents
 DECISIONS = ("pending", "approved", "held")
 
 
@@ -20,14 +20,14 @@ def _save(items: list[dict]) -> None:
     PATH.write_text(json.dumps(items, indent=2))
 
 
-def request(item_id: str, agent: str, what: str, why: str, action: str) -> dict:
+def request(item_id: str, agent: str, what: str, why: str, action: str, **extra) -> dict:
     """File an item. Re-filing the same id keeps your earlier decision."""
     items = load()
     for item in items:
         if item["id"] == item_id:
             return item
     item = {"id": item_id, "agent": agent, "what": what, "why": why, "action": action,
-            "status": "pending", "created": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+            **extra, "status": "pending", "created": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     items.insert(0, item)
     _save(items)
     return item
@@ -44,3 +44,12 @@ def decide(item_id: str, decision: str) -> dict:
             _save(items)
             return item
     raise KeyError(item_id)
+
+
+def mark(item_id: str, status: str) -> None:
+    """Internal status changes by agents (e.g. approved -> ready_to_post)."""
+    items = load()
+    for item in items:
+        if item["id"] == item_id:
+            item["status"] = status
+    _save(items)

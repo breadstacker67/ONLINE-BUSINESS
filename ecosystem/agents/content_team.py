@@ -1,200 +1,267 @@
-"""The Marketing Firm's 8 worker agents. Maya (the head) runs them in order for every
-client, each one building on the earlier ones' work.
+"""Python fallback for the AI Marketing Firm, for when you run `python run.py cycle` instead of
+Claude Code's `/run-cycle`. Same agents, same handoff order, same files:
+reads clients/<slug>/brief.md and inputs/, writes outputs/<agent>/, state/tasks.json,
+state/log.jsonl and state/approvals.json.
 
-Every agent only drafts. Anything that would leave the building (posting, sending a reply)
-is filed in the approval queue and waits for your OK.
+It only drafts text (the Claude Code agents also cut video with ffmpeg and render images).
+Nothing is ever posted or sent: anything external goes to the approval queue.
 """
 from __future__ import annotations
 
 import csv
 import json
-import re
 from datetime import date
 
-from .. import approvals, config
+from .. import approvals, firm
 from ..llm import LLM
 from ..state import World
 
-HOUSE_RULES = ("You work inside a small AI-run marketing firm. Be specific and practical. "
-               "Never invent results, numbers, testimonials or client facts you weren't given. "
+HOUSE_RULES = ("You work inside a small AI-run marketing firm. Follow the client brief exactly (voice, "
+               "audience, goals, platforms). Never invent facts, numbers, results or testimonials. "
                "You only write drafts; a human approves anything before it is published or sent.")
 
 
-def slug(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "client"
-
-
 class Worker:
-    key = ""          # matches the id suffix in data/org.json (mkt-<key>)
+    key = ""          # agent name: matches .claude/agents/<key>.md and state/tasks.json
     name = ""
     active = ""       # what the desk bubble says while it works
     system = ""
+    needs: tuple = ()  # earlier agents whose output this one builds on
 
-    def __init__(self, world: World, llm: LLM, dept: str = "mkt"):
+    def __init__(self, world: World, llm: LLM):
         self.world, self.llm = world, llm
-        self.id = f"{dept}-{self.key}"
+        self.ui_id = "marketing" if self.key == "maya" else f"mkt-{self.key}"
 
-    def log(self, text: str) -> None:
-        self.world.log(self.id, text)
-
-    def report(self, **fields) -> None:
-        self.world.report(self.id, name=self.name, **fields)
+    def status(self, status: str, activity: str, client: dict) -> None:
+        firm.set_agent(self.key, status, activity, client["slug"])
+        self.world.report(self.ui_id, name=self.name, status=status, task=activity)
 
     def prompt(self, client: dict, work: dict) -> str | None:
         raise NotImplementedError
 
-    def run(self, client: dict, work: dict, out_dir) -> str:
-        self.report(status="working", task=self.active, client=client["name"])
-        prompt = self.prompt(client, work)
+    def run(self, client: dict, work: dict) -> str:
+        today = str(date.today())
+        task_id = f"{today}-{self.key}-{client['slug']}"
+        firm.upsert_task({"id": task_id, "agent": self.key, "client": client["slug"], "title": self.active,
+                          "status": "in_progress", "activity": self.active,
+                          "depends_on": [f"{today}-{n}-{client['slug']}" for n in self.needs]})
+        missing = [n for n in self.needs if not work.get(n)]
+        prompt = None if missing else self.prompt(client, work)
+        out_dir = firm.OUTPUTS / self.key
+        out_dir.mkdir(parents=True, exist_ok=True)
+        path = out_dir / f"{client['slug']}-{self.filename_suffix()}{today}.md"
+        rel = str(path.relative_to(firm.config.ROOT))
         if prompt is None:
-            text = work.get(f"_{self.key}_skip", "Nothing to do this cycle.")
-        else:
-            text = self.llm.ask(HOUSE_RULES + " " + self.system, prompt)
-        path = out_dir / f"{self.key}.md"
-        path.write_text(f"# {self.name} — {client['name']} — {date.today()}\n\n{text}\n")
-        rel = str(path.relative_to(config.ROOT))
+            why = work.get(f"_{self.key}_skip") or f"Waiting for {', '.join(missing)}"
+            self.status("waiting", "Waiting for input", client)
+            firm.upsert_task({"id": task_id, "status": "waiting", "note": why})
+            firm.log(self.key, f"waiting: {why}", None, client["slug"])
+            self.world.log(self.ui_id, f"{client['name']}: {why}")
+            work[self.key] = ""
+            return ""
+        self.status("working", self.active, client)
+        text = self.llm.ask(HOUSE_RULES + " " + self.system, f"CLIENT BRIEF:\n{client['brief']}\n\n{prompt}")
+        path.write_text(f"# {self.name} · {client['name']} · {today}\n\n{text}\n")
         work[self.key] = text
-        if prompt is None:
-            self.log(f"{client['name']}: {text}")
-            self.report(status="waiting", task="Waiting for input", last_output=rel)
-            return rel
         self.after(client, work, rel)
-        self.report(status="done", task=f"{self.active} ✓", last_output=rel)
+        firm.upsert_task({"id": task_id, "status": "done", "result": rel})
+        firm.log(self.key, self.active.lower(), rel, client["slug"])
+        self.status("done", f"{self.active} ✓", client)
+        self.world.report(self.ui_id, last_output=rel)
         return rel
 
+    def filename_suffix(self) -> str:
+        return ""
+
     def after(self, client: dict, work: dict, rel: str) -> None:
-        self.log(f"{self.active} for {client['name']} → {rel}")
+        self.world.log(self.ui_id, f"{self.active} for {client['name']} → {rel}")
+
+
+def _inputs(kind: str, client: dict, patterns: tuple) -> list:
+    folder = firm.INPUTS / kind / client["slug"]
+    return sorted(p for pat in patterns for p in folder.glob(pat)) if folder.exists() else []
+
+
+class Analyst(Worker):
+    key, name, active = "analyst", "Analyst", "Tracking growth"
+    system = "You are Analyst. You turn platform numbers into clear decisions."
+
+    def prompt(self, client, work):
+        files = _inputs("metrics", client, ("*.csv",))
+        if not files:
+            work["_analyst_skip"] = f"Needs analytics CSVs in inputs/metrics/{client['slug']}/"
+            return None
+        rows = []
+        for f in files:
+            with open(f, newline="") as fh:
+                rows += list(csv.DictReader(fh))
+        return (f"Metrics:\n{json.dumps(rows[-200:], indent=1)}\n\nWrite the weekly report: top 3 and bottom 3 "
+                "posts and why, which hooks/formats/times performed best, follower growth and watch time by "
+                "platform, and 3 concrete recommendations. Only use these numbers. End with 'For Maya' and 'For Scout'.")
+
+
+class MayaPlan(Worker):
+    key, name, active = "maya", "Maya", "Planning the week"
+    system = "You are Maya, manager of the firm."
+
+    def filename_suffix(self):
+        return "plan-"
+
+    def prompt(self, client, work):
+        return (f"Analyst's report:\n{work.get('analyst') or '(none yet)'}\n\nWrite this week's content plan: goals, "
+                "content mix per platform (YouTube, Shorts/TikTok, Instagram, X) following the brief's posting "
+                "plan, themes, and one concrete task for each of Scout, Writer, Clipper, Editor, Designer, "
+                "Publisher and Community.")
 
 
 class Scout(Worker):
     key, name, active = "scout", "Scout", "Picking topics"
     system = "You are Scout, the trend researcher."
+    needs = ("maya",)
 
     def prompt(self, client, work):
-        return (f"Client: {json.dumps(client)}\nList 5 content topics for this week that fit the client's "
-                "audience and channels. For each: the topic, the hook angle, why it should work now, and "
-                "the best channel. Number them. Under 250 words.")
+        return (f"Maya's plan:\n{work['maya']}\n\nAnalyst:\n{work.get('analyst') or '(none)'}\n\n"
+                "Give a ranked list of 7 content ideas. For each: title, hook angle, best platform(s), format, "
+                "why it will work now, effort S/M/L. Put the top 3 under 'Hand to Writer' at the top. "
+                "(You can't browse in this mode: base trends on the brief and say so.)"
+                + ("\n\nThis client is a 'What if' channel: make it 10 original 'What if' ideas, ranked. For each give "
+                   "the on-screen lowercase question, the HUD counter label with start and end values, the escalating "
+                   "timeline beats, and the real facts it uses. Learn from the style guide's reference accounts but never "
+                   "copy their questions, scripts or mascot." if client["slug"] == "ai-what-if" else ""))
 
 
 class Writer(Worker):
     key, name, active = "writer", "Writer", "Writing scripts"
     system = "You are Writer, the scriptwriter and copywriter."
+    needs = ("scout",)
 
     def prompt(self, client, work):
-        return (f"Client: {json.dumps(client)}\nScout's topics:\n{work.get('scout', '')}\n\n"
-                "Pick the 3 strongest topics. For each write a 30-45 second short-video script "
-                "(HOOK in the first 2 seconds, BODY, CTA toward the client's goal) and a caption with "
-                "3-5 hashtags. Label them Video 1-3.")
-
-
-class Designer(Worker):
-    key, name, active = "designer", "Designer", "Making thumbnails"
-    system = "You are Designer, the visual designer."
-
-    def prompt(self, client, work):
-        return (f"Client: {json.dumps(client)}\nScripts:\n{work.get('writer', '')}\n\n"
-                "For each video write a thumbnail/cover brief: 3-5 word on-screen text, layout, colors, "
-                "and a ready-to-paste prompt for an AI image generator. Keep the client's brand consistent.")
+        return (f"Scout's ideas:\n{work['scout']}\n\nFor the top 3 picks write, as the brief's platforms call for: "
+                "a 30-60s Shorts/TikTok script (hook in the first 2 seconds, beats, on-screen text, CTA), an "
+                "Instagram caption, an X post, and for the best one a YouTube outline. Give 2-3 hook variations per "
+                "piece. End with 'Hand to Clipper' and 'Hand to Designer'.")
 
 
 class Clipper(Worker):
     key, name, active = "clipper", "Clipper", "Cutting clips"
     system = "You are Clipper. You find the most shareable moments in long videos."
+    needs = ("writer",)
 
     def prompt(self, client, work):
-        folder = config.DATA / "marketing" / "videos"
-        transcripts = [p for p in sorted(folder.glob("*.txt"))
-                       if client["name"].lower() in p.read_text()[:200].lower()]
-        if not transcripts:
-            work["_clipper_skip"] = ("No long video for this client yet. Drop a transcript in "
-                                     "data/marketing/videos/ (client name on the first line).")
+        files = _inputs("footage", client, ("*.txt", "*.srt", "*.vtt"))
+        if not files:
+            work["_clipper_skip"] = f"Needs footage or a transcript in inputs/footage/{client['slug']}/"
             return None
-        text = transcripts[-1].read_text()[:12000]
-        return (f"Client: {client['name']}\nTranscript of a long video:\n{text}\n\n"
-                "Pick the 3-5 best moments for short clips. For each: the quote to start and end on, why "
-                "it hooks, a title, and which channel it suits.")
+        text = files[-1].read_text()[:12000]
+        return (f"Transcript:\n{text}\n\nWriter's notes:\n{work['writer'][:3000]}\n\nPick 3-5 clip-worthy segments: "
+                "start/end timestamps, why each works, a hook line. End with 'Hand to Editor'.")
 
 
 class Editor(Worker):
     key, name, active = "editor", "Editor", "Captions + pacing"
-    system = "You are Editor. You make videos tight and easy to watch with the sound off."
+    system = "You are Editor. You make videos tight and readable with the sound off."
+    needs = ("clipper",)
 
     def prompt(self, client, work):
-        return (f"Scripts:\n{work.get('writer', '')}\n\nClips plan:\n{work.get('clipper', '')}\n\n"
-                "For each script: an edit plan with cut points every 2-3 seconds, on-screen caption "
-                "lines (max 6 words each), b-roll ideas, music mood, and target length.")
+        return (f"Clips:\n{work['clipper']}\n\nFor each clip: where to cut dead air, burned-in caption lines (max 6 "
+                "words), 9:16 / 1:1 / 16:9 versions needed per platform, audio notes. (Video files are cut by the "
+                "Claude Code agents with ffmpeg; here write the edit plan.) End with 'Hand to Publisher'.")
+
+
+class Designer(Worker):
+    key, name, active = "designer", "Designer", "Making thumbnails"
+    system = "You are Designer, the visual designer."
+    needs = ("writer",)
+
+    def prompt(self, client, work):
+        return (f"Scripts:\n{work['writer']}\n\nFor each piece: cover image brief; for YouTube 2 thumbnail options "
+                "(A/B). On-image text 4 words or fewer, in the brief's colors and fonts. Add a ready-to-paste AI "
+                "image prompt for each. End with 'Hand to Publisher'.")
 
 
 class Publisher(Worker):
     key, name, active = "publisher", "Publisher", "Scheduling posts"
-    system = "You are Publisher. You plan when and where content goes out."
+    system = "You are Publisher. You plan when and where content goes out. You never post."
+    needs = ("writer",)
+
+    def filename_suffix(self):
+        return "calendar-"
 
     def prompt(self, client, work):
-        return (f"Client: {json.dumps(client)}\nScripts and captions:\n{work.get('writer', '')}\n\n"
-                "Make a 7-day posting schedule: day, time (with time zone guess marked as a guess), "
-                "channel, which video or caption. Then a one-line checklist of what must be ready.")
+        return (f"Scripts and captions:\n{work['writer']}\n\nDesigns:\n{work.get('designer') or '(none)'}\n\n"
+                "Make the weekly calendar: a table Mon-Sun with platform, time (mark guesses), piece, caption, "
+                "hashtags. Then list what must be ready before each post.")
 
     def after(self, client, work, rel):
-        approvals.request(f"{self.id}:{rel}", self.id,
-                          what=f"Publish this week's posts for {client['name']}",
-                          why="Publisher scheduled the week from Writer's scripts",
-                          action=f"Post on {', '.join(client['channels'])} following {rel}")
-        self.log(f"Scheduled the week for {client['name']} → waiting for your OK")
+        for item in approvals.load():  # approval only unlocks "ready to post"; still never posts
+            if item.get("status") == "approved" and item.get("client") == client["slug"]:
+                approvals.mark(item["id"], "ready_to_post")
+        approvals.request(f"publisher:{rel}", self.key, client=client["slug"],
+                          what=f"Post this week's {client['name']} schedule",
+                          why="Publisher packaged Writer's scripts and captions into the week's calendar",
+                          action=f"Post following {rel}", files=[rel])
+        self.world.log(self.ui_id, f"Scheduled the week for {client['name']} → waiting for your OK")
 
 
 class Community(Worker):
     key, name, active = "community", "Community", "Answering DMs"
-    system = "You are Community. You reply to comments and DMs in the client's voice: warm, short, helpful."
+    system = "You are Community. You reply in the client's voice: warm, short, helpful. You never send anything."
 
     def prompt(self, client, work):
-        path = config.DATA / "marketing" / "inbox.json"
-        msgs = [m for m in (json.loads(path.read_text()) if path.exists() else [])
-                if m.get("client") == client["name"]]
-        work["_community_count"] = len(msgs)
-        if not msgs:
-            work["_community_skip"] = "No new comments or DMs in data/marketing/inbox.json."
+        files = _inputs("comments", client, ("*.json", "*.csv", "*.txt"))
+        if not files:
+            work["_community_skip"] = f"Needs exported comments/DMs in inputs/comments/{client['slug']}/"
             return None
-        return (f"Client: {json.dumps(client)}\nNew comments/DMs:\n{json.dumps(msgs, indent=1)}\n\n"
-                "Draft a reply to each (max 2 sentences, move warm leads toward the client's goal). "
-                "Format: platform · from → reply.")
+        blob = "\n\n".join(f.read_text()[:6000] for f in files[-3:])
+        return (f"Comments/DMs:\n{blob}\n\nSort each (question, lead, collab, spam, complaint) and draft a reply "
+                "(max 2-3 sentences; skip spam). Table: message | category | reply. Then list LEADS and SENSITIVE "
+                "items separately, then 'Questions people keep asking' for Scout.")
 
     def after(self, client, work, rel):
-        n = work.get("_community_count", 0)
-        if n:
-            approvals.request(f"{self.id}:{rel}", self.id,
-                              what=f"Send {n} replies for {client['name']}",
-                              why="Community drafted replies to new comments and DMs",
-                              action=f"Send the replies in {rel}")
-        self.log(f"Drafted {n} replies for {client['name']}" + (" → waiting for your OK" if n else ""))
+        approvals.request(f"community:{rel}", self.key, client=client["slug"],
+                          what=f"Send drafted replies for {client['name']}",
+                          why="Community sorted new comments/DMs and drafted replies (leads flagged inside)",
+                          action=f"Send the replies in {rel}", files=[rel])
+        self.world.log(self.ui_id, f"Drafted replies for {client['name']} → waiting for your OK")
 
 
-class Analyst(Worker):
-    key, name, active = "analyst", "Analyst", "Tracking growth"
-    system = "You are Analyst. You turn numbers into 3 clear decisions."
+class MayaReview(Worker):
+    key, name, active = "maya", "Maya", "Reviewing + brief"
+    system = "You are Maya, manager of the firm, doing the end-of-cycle quality review."
+
+    def filename_suffix(self):
+        return "review-"
 
     def prompt(self, client, work):
-        path = config.DATA / "marketing" / "metrics.csv"
-        rows = []
-        if path.exists():
-            with open(path, newline="") as fh:
-                rows = [r for r in csv.DictReader(fh) if r.get("client") == client["name"]]
-        if not rows:
-            work["_analyst_skip"] = "No numbers yet. Add rows to data/marketing/metrics.csv."
-            return None
-        return (f"Client: {client['name']} (goal: {client.get('goal')})\nMetrics:\n{json.dumps(rows, indent=1)}\n\n"
-                "Write the weekly report: what grew, what didn't, best channel, and 3 decisions for next week. "
-                "Only use the numbers given.")
+        done = {k: v[:1500] for k, v in work.items() if not k.startswith("_") and v}
+        waiting = [k for k, v in work.items() if not k.startswith("_") and not v]
+        pend = [a["what"] for a in approvals.load() if a.get("status") == "pending" and a.get("client") == client["slug"]]
+        return (f"Work this cycle:\n{json.dumps(done, indent=1)}\nWaiting: {waiting}\nPending approvals: {pend}\n\n"
+                "Check quality against the brief (voice, no invented claims, hook in 2s, CTA, thumbnail text <=4 "
+                "words). Then write the brief with sections: Done this cycle, Needs your OK, Next up, and "
+                "'Blocked' listing exactly what the owner must provide.")
+
+    def after(self, client, work, rel):
+        firm.STATE.mkdir(parents=True, exist_ok=True)
+        brief = firm.STATE / "brief.md"
+        prev = brief.read_text() if brief.exists() and work.get("_first_client") is False else ""
+        brief.write_text(prev + f"# Brief · {client['name']} · {date.today()}\n\n{work['maya']}\n\n")
+        self.world.log(self.ui_id, f"Reviewed the cycle for {client['name']} → state/brief.md")
 
 
-TEAM = [Scout, Writer, Designer, Clipper, Editor, Publisher, Community, Analyst]
+# Handoff order (same as .claude/commands/run-cycle.md)
+ORDER = [Analyst, MayaPlan, Scout, Writer, Clipper, Editor, Designer, Publisher, Community, MayaReview]
+TEAM = [Scout, Writer, Clipper, Editor, Designer, Publisher, Community, Analyst]
 
 
-def run_team(world: World, llm: LLM, client: dict) -> dict:
-    out_dir = config.RUNTIME / "marketing" / slug(client["name"]) / str(date.today())
-    out_dir.mkdir(parents=True, exist_ok=True)
-    work: dict = {}
+def run_team(world: World, llm: LLM, client: dict, first: bool = True) -> dict:
+    work: dict = {"_first_client": first}
     files = {}
-    for cls in TEAM:
-        files[cls.key] = cls(world, llm).run(client, work, out_dir)
-        world.save()  # the 3D office updates desk by desk
+    for cls in ORDER:
+        worker = cls(world, llm)
+        rel = worker.run(client, work)
+        if cls is MayaPlan:
+            work["maya_plan"] = work["maya"]
+        files[cls.__name__.lower()] = rel
+        world.save()  # the office updates desk by desk
     return files

@@ -68,6 +68,8 @@
   .o-agent .rl { margin-left:auto; font:10px ui-monospace,monospace; color:#9a93c9; text-align:right; }
   .o-agent .bar { height:3px; border-radius:2px; background:var(--c); margin-top:5px; animation:work 3s ease-in-out infinite; transform-origin:left; }
   @keyframes work { 0%,100% { transform:scaleX(.35); } 50% { transform:scaleX(.9); } }
+  .st-working { color:#3ddc97; } .st-done { color:#7c9cff; } .st-waiting { color:#ffb44f; } .st-blocked { color:#ff5d6c; } .st-idle { color:#8f89b8; }
+  .o-brief { white-space:pre-wrap; font:12px/1.55 ui-monospace,monospace; max-height:320px; overflow:auto; color:#d9d4ff; }
   .o-about { font-size:11px; color:#a9a3d6; margin:-4px 4px 2px 12px; line-height:1.35; }
   .o-agent.empty { border-style:dashed; --c:rgba(255,255,255,.25); color:#8f89b8; box-shadow:none; }
   .o-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:14px; }
@@ -502,9 +504,13 @@ const VIEWS = {
 
 
 // ---------- office view: inside a building ----------
-let org = null, officeDept = null;
+let org = null, officeDept = null, firm = null;
+// live status from state/tasks.json (written by the Claude Code agents or the Python team)
+const firmKey = id => id === "marketing" ? "maya" : String(id).replace(/^mkt-/, "");
+const firmAgent = id => firm?.agents?.[firmKey(id)];
 async function loadOrg() {
   try { const r = await fetch("api/org", { cache:"no-store" }); if (r.ok) org = await r.json(); } catch {}
+  try { const r = await fetch("api/tasks", { cache:"no-store" }); if (r.ok) firm = await r.json(); } catch {}
   if (!org) try { const r = await fetch("org.json", { cache:"no-store" }); if (r.ok) org = await r.json(); } catch {}
   spawnWorkers();
 }
@@ -598,14 +604,15 @@ const spark = (color, seed = 1) => {
   return `<svg viewBox="0 0 100 26" preserveAspectRatio="none"><polyline points="${pts.join(" ")}" fill="none" stroke="${color}" stroke-width="2.2"/></svg>`;
 };
 
-const deptMembers = id => new Set([...DEPTS[id].members, ...workersOf(id).map(w => w.id)]);
+const deptMembers = id => new Set([...DEPTS[id].members, ...workersOf(id).map(w => w.id),
+  ...[...DEPTS[id].members, ...workersOf(id).map(w => w.id)].map(firmKey)]);
 function deptStats(id) {
   const ids = deptMembers(id);
   const A = state.agents || {}, pend = (state.approvals || []).filter(x => x.status === "pending" && (id === "manager" || ids.has(x.agent))).length;
   const S = (k, v, d, c) => ({ k, v, d, c });
   if (id === "manager") return [S("Agents online", Object.keys(TEAM).length + Object.values(org?.departments || {}).reduce((n, d) => n + (d.workers || []).length, 0), "all departments", "#7c9cff"),
     S("Needs your OK", pend, "waiting on you", "#ff4fa3"), S("Last cycle", state.updated ? new Date(state.updated).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" }) : "–", "agents ran", "#41c7ff")];
-  if (id === "marketing") return [S("Clients", A.marketing?.clients ?? 0, "active", "#ff5fa2"), S("Team", workersOf("marketing").length + 1, "Maya + agents", "#41d1ff"), S("Plans drafted", A.marketing?.plans?.length ?? 0, "this week", "#ffb44f"),
+  if (id === "marketing") return [S("Clients", (firm?.clients || []).filter(c => c.status === "active").length || (A.marketing?.clients ?? 0), (firm?.clients || []).filter(c => c.status === "active").map(c => c.name).join(", ") || "active", "#ff5fa2"), S("Team", workersOf("marketing").length + 1, "Maya + agents", "#41d1ff"), S("Plans drafted", firm?.plans_drafted ?? A.marketing?.plans?.length ?? 0, "by Maya", "#ffb44f"),
     S("Needs your OK", pend, "before posting", "#ff4fa3")];
   if (id === "finance") return [S("Income", money(A.finance?.income), "this month", "#3ddc97"), S("Spend", money(A.finance?.expenses), "this month", "#ff5d6c"),
     S("Net", money(A.finance?.net), "this month", "#f5b942"), S("Sim trading P&L", money(A.finance?.trading_pnl_sim), "fake money", "#41c7ff")];
@@ -631,9 +638,10 @@ function deptPipeline(id) {
 function renderOffice() {
   const id = officeDept; if (!id) return;
   const d = DEPTS[id], el = document.getElementById("office");
-  const heads = d.members.map(m => ({ ...TEAM[m], id:m, color:hex(TEAM[m].color), task:headTask(m) }));
+  const heads = d.members.map(m => ({ ...TEAM[m], id:m, color:hex(TEAM[m].color), task:firmAgent(m)?.activity || headTask(m), live:firmAgent(m)?.status }));
   const workers = workersOf(id).map(w => ({ ...w, color:w.color || "#c8c2f0", look:w.look || { screen:"lines" },
-    task:(state.agents || {})[w.id]?.task || w.task || "Waiting for a task", output:(state.agents || {})[w.id]?.last_output }));
+    task:firmAgent(w.id)?.activity || (state.agents || {})[w.id]?.task || "Waiting for a task",
+    live:firmAgent(w.id)?.status, output:(state.agents || {})[w.id]?.last_output }));
   const people = [...heads, ...workers];
   const onFloor = workers.length ? workers : heads;          // heads run the team; workers fill the desks
   const open = onFloor.length % 4 ? 4 - onFloor.length % 4 : (onFloor.length ? 0 : 4);
@@ -654,7 +662,7 @@ function renderOffice() {
       <div class="o-card"><div class="o-mono" style="margin-bottom:10px">Agent team</div><div class="o-team">
         ${people.map((a, i) => `<div class="o-agent" style="--c:${a.color}"><svg class="ava" viewBox="20 14 60 60">${avatarSVG(a.color, a.look)}</svg>
           <div style="min-width:0;flex:1"><div class="nm">${esc(a.name)}${i < heads.length ? ' <span style="color:#ffd36b">★</span>' : ""}</div>
-          <div class="tk">${esc(a.task)}</div><div class="bar"></div></div><div class="rl">${esc(i < heads.length ? "Head" : (a.role || "Agent"))}</div></div>
+          <div class="tk">${a.live ? `<span class="st-${esc(a.live)}">●</span> ` : ""}${esc(a.task)}</div><div class="bar"></div></div><div class="rl">${esc(i < heads.length ? "Head" : (a.role || "Agent"))}</div></div>
           ${a.about ? `<div class="o-about" title="${esc(a.output || "")}">${esc(a.about)}</div>` : ""}`).join("")}
         ${empties.slice(0, 2).map(() => `<div class="o-agent empty"><div style="flex:1"><div class="nm">+ Hire an agent</div><div class="tk">add it to data/org.json</div></div></div>`).join("")}
       </div></div>
@@ -670,6 +678,7 @@ function renderOffice() {
             ${x.status === "pending" ? `<button class="ok" data-id="${esc(x.id)}" data-d="approved">Approve</button><button class="hold" data-id="${esc(x.id)}" data-d="held">Hold</button>`
               : `<span class="st">${esc(x.status)}</span>`}</div>`).join("") : '<div class="o-note">Nothing waiting on you.</div>'}
           <div class="o-note" id="o-msg">Agents never post, send, spend or trade real money without your OK.</div></div>
+        ${(id === "marketing" || id === "manager") && firm?.brief ? `<div class="o-card"><div class="o-mono" style="margin-bottom:8px">Today's brief · Maya</div><div class="o-brief">${esc(firm.brief)}</div></div>` : ""}
         <div class="o-card"><div class="o-mono" style="margin-bottom:8px">Live activity</div><div class="o-chat">
           ${feed.length ? feed.map(f => { const t = TEAM[f.agent] || { name:f.agent, color:0xffffff };
             return `<div class="m" style="--c:${hex(t.color)}"><time>${f.t ? new Date(f.t).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" }) : ""}</time><b>${esc(t.name)}</b> ${esc(f.text)}</div>`; }).join("")

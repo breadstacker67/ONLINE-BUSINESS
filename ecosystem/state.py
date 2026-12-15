@@ -23,6 +23,11 @@ class World:
     def save(self) -> None:
         from . import approvals
         self.data["approvals"] = approvals.load()
+        try:
+            from . import money
+            self.data["money"] = money.summary()
+        except Exception as exc:  # never let the books break a cycle
+            self.data["money"] = {"error": str(exc)}
         self.data["updated"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         config.WEB.mkdir(exist_ok=True)
         (config.WEB / "state.json").write_text(json.dumps(self.data, indent=2, default=str))

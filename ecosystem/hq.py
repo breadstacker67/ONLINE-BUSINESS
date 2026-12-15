@@ -261,6 +261,21 @@ def run_cycle(department: str = "all") -> dict:
             "summary": {k: (str(v)[:200]) for k, v in reports.items()}}
 
 
+def log_money(kind: str, amount: float, description: str, department: str = "hq", monthly: bool = False,
+              date: str = "") -> dict:
+    from . import money
+    row = money.add(kind, amount, description, department, date or None, monthly)
+    m = money.summary()["totals"]["month"]
+    return {"ok": True, "logged": row, "this_month": m}
+
+
+def money_report() -> dict:
+    from . import money
+    s = money.summary()
+    return {"totals": s["totals"], "by_department": {k: v["month"] for k, v in s["by_department"].items()},
+            "monthly_subscriptions": s["monthly_subscriptions"], "trading_practice": s["trading_practice"]}
+
+
 TOOLS = {
     "get_status": (get_status, "See every department, agent, what each is doing, clients, open tasks and what needs j's OK.",
                    {}),
@@ -286,6 +301,13 @@ TOOLS = {
                           {"slug": ("string", "client slug"), "status": ("string", "active or paused")}),
     "request_removal": (request_removal, "Ask j's OK to remove an agent. Nothing is removed until j approves.",
                         {"agent": ("string", "id, role or name"), "reason": ("string", "why (optional)")}),
+    "log_money": (log_money, "Record real income or a cost in the books (bookkeeping only; it never moves money).",
+                  {"kind": ("string", "income or cost"), "amount": ("number", "dollars, positive"),
+                   "description": ("string", "what it was, e.g. 'Higgsfield' or 'Client payment'"),
+                   "department": ("string", "marketing, trading, finance or hq (optional)"),
+                   "monthly": ("boolean", "repeats every month, like a subscription (optional)"),
+                   "date": ("string", "YYYY-MM-DD (optional, default today)")}),
+    "money_report": (money_report, "Revenue, costs and profit today / this month / all time, by department.", {}),
     "run_cycle": (run_cycle, "Run the agents now. Trading runs in sim/paper only.",
                   {"department": ("string", "'marketing' or 'all'")}),
 }
@@ -312,7 +334,8 @@ def call_tool(name: str, args: dict) -> dict:
 
 SYSTEM = """You are Max, head of Headquarters and chief of staff of j's AI ecosystem: the AI Marketing Firm (Maya and her
 role-named agents), Finance (Felix), and the Day Trading Department (Bea's Backtesting Lab and Tess's Trading Floor).
-j talks to you to run the whole company: hire agents, change them, hand out tasks, add clients, run cycles, get status.
+j talks to you to run the whole company: hire agents, change them, hand out tasks, add clients, run cycles, get status,
+and keep the books (log_money records real income and costs by department; money_report shows revenue and profit).
 
 How you work:
 - Do what j asks with your tools, then reply in 1-4 short plain sentences saying what you did. Call get_status first
@@ -402,7 +425,8 @@ def _chat_claude(llm, message: str, past: list[dict], actions: list[dict]) -> st
 HELP = ("I'm running without Claude right now, so I understand simple orders like: "
         "\"add a Thumbnail Designer agent to marketing\", \"assign scout: find 10 space what-ifs\", "
         "\"add client Cool Cafe\", \"pause client my-own-ai-agency\", \"remove the thumbnail designer\", "
-        "\"run the marketing cycle\" or \"status\". Set up Claude credentials and I can take any instruction.")
+        "\"log income 250 from client X for marketing\", \"log cost 19 Higgsfield monthly for marketing\", "
+        "\"how much profit\", \"run the marketing cycle\" or \"status\". Set up Claude credentials and I can take any instruction.")
 
 
 def _chat_offline(message: str, actions: list[dict]) -> str:
@@ -414,6 +438,30 @@ def _chat_offline(message: str, actions: list[dict]) -> str:
         actions.append({"tool": tool, "input": args, "ok": out.get("ok", True)})
         return out
 
+    hit = re.match(r"(?:log|add|record)\s+(?:an?\s+)?(income|revenue|cost|expense|sale|payout|subscription)\s+"
+                   r"(?:of\s+)?\$?([\d,]+(?:\.\d+)?)\s*(.*)$", low)
+    if hit:
+        rest = m[hit.start(3):].strip()
+        monthly = bool(re.search(r"\b(monthly|per month|a month|/mo)\b", rest.lower())) or hit.group(1) == "subscription"
+        dept = "hq"
+        dm = re.search(r"\b(?:for|to|in)\s+(?:the\s+)?(marketing|trading|finance|hq|headquarters)\b", rest.lower())
+        if dm:
+            dept = dm.group(1)
+        desc = re.sub(r"\b(?:for|to|in)\s+(?:the\s+)?(marketing|trading|finance|hq|headquarters)\b|\b(monthly|per month|a month|/mo)\b|^(?:from|for)\s+",
+                      "", rest, flags=re.I).strip(" -:,") or hit.group(1)
+        out = act("log_money", kind=hit.group(1), amount=float(hit.group(2).replace(",", "")), description=desc,
+                  department=dept, monthly=monthly)
+        if not out.get("ok"):
+            return f"Couldn't log that: {out['error']}"
+        mth = out["this_month"]
+        return (f"Logged {out['logged']['kind']} ${out['logged']['amount']:,.2f} for {out['logged']['department']}"
+                f"{' every month' if monthly else ''}. This month: revenue ${mth['revenue']:,.2f}, costs ${mth['costs']:,.2f}, "
+                f"profit ${mth['profit']:,.2f}.")
+    if re.search(r"\b(revenue|profit|money|earn|made|books)\b", low):
+        s = act("money_report")
+        t, mth = s["totals"]["all_time"], s["totals"]["month"]
+        return (f"This month: revenue ${mth['revenue']:,.2f}, costs ${mth['costs']:,.2f}, profit ${mth['profit']:,.2f}. "
+                f"All time profit ${t['profit']:,.2f}. Trading practice isn't counted (not real money).")
     hit = re.match(r"(?:please\s+)?(?:add|hire|create)\s+(?:a|an|another)?\s*(.+?)\s+(?:agent\s+)?(?:to|in|into|for)\s+(?:the\s+)?(.+)$", low)
     if hit and not low.startswith(("add client", "add a client", "add new client")):
         role = re.sub(r"\s*agent$", "", hit.group(1)).strip().title()

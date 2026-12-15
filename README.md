@@ -2,14 +2,16 @@
 
 A team of AI agents that live on a floating 3D island. Each building is a department,
 each little robot is an agent, and data packets flow from every department to HQ.
+The Trading Department houses both trading agents: Bea researches and backtests strategies in the
+lab dome, and approved strategies cross the skybridge to Tess on the trading floor.
 
 | Agent | Building | What it does |
 |---|---|---|
 | **Max** | HQ tower | Manager. Reads every report plus `data/notes.md`, writes your morning plan, pushes it to your phone. |
 | **Maya** | Marketing firm | Writes a 7-day content calendar and ready-to-post captions per client. Drafts only, never posts. |
 | **Felix** | Bank | Reads `data/finance/transactions.csv`, sums income/spend by category, tracks sim trading P&L, suggests 3 money moves. |
-| **Bea** | Backtest lab | Runs 7 TradingView-style strategies on every watchlist symbol, checks them out-of-sample, approves only the ones that hold up, and exports each winner as Pine Script v6. |
-| **Tess** | Trading floor | Day trading bot. Trades only Bea's approved strategies, sizes every position by your risk rules. Simulated money by default. |
+| **Bea** | Trading Department (lab dome) | Runs 7 TradingView-style strategies on every watchlist symbol, checks them out-of-sample, approves only the ones that hold up, and exports each winner as Pine Script v6. |
+| **Tess** | Trading Department (trading floor) | Day trading bot. Trades only Bea's approved strategies, sizes every position by your risk rules. Simulated money by default. |
 
 ![3D world](docs/world.png)
 

@@ -788,10 +788,22 @@ function deptPipeline(id) {
 }
 
 // Prop farm: every TopstepX eval + funded account as a crop plot (read-only, web/propfarm.html)
-let farmSum = null;
+let farmSum = null, paperSum = null;
 async function loadFarm() {
   try { const r = await fetch("api/propfarm", { cache:"no-store" }); if (r.ok) farmSum = await r.json(); } catch {}
+  try { const r = await fetch("api/papertrade", { cache:"no-store" }); if (r.ok) paperSum = await r.json(); } catch {}
   if (officeDept === "trading") renderOffice();
+}
+// Silver Bullet paper trader: TopstepX practice account only (web/papertrade.html has the log + kill switch)
+function paperCard() {
+  const s = paperSum, st = s?.status || {}, p = s?.totals?.practice, sh = s?.totals?.shadow;
+  const mode = !s ? "" : s.killed ? "KILL SWITCH ON" : !s.running ? "not running" : st.mode === "practice" ? `practice · ${st.account?.name || ""}` : "shadow mode";
+  return `<div class="o-card" style="border-color:#3ddc97;box-shadow:0 0 24px -10px #3ddc97">
+    <div class="o-mono" style="color:#7dffc4">Paper trader · ${esc(mode)}</div>
+    ${s ? `<div style="font:800 20px ui-sans-serif,system-ui;margin:6px 0 2px">Today ${money(s.today.net)}</div>
+      <div class="o-note" style="margin-top:0">Practice ${money(p.net)} (${p.trades} trades) · Shadow ${money(sh.net)} (${sh.trades})</div>` : '<div class="o-note">Loading…</div>'}
+    <a href="papertrade.html" style="display:block;text-align:center;margin-top:10px;padding:9px;border-radius:10px;background:#3ddc97;color:#05261a;font-weight:800;text-decoration:none">Trade log &amp; kill switch →</a>
+    <div class="o-note">Silver Bullet, MNQ + MES, 1 micro. Practice account only.</div></div>`;
 }
 function farmCard() {
   const t = farmSum?.totals, sample = farmSum && farmSum.source !== "topstepx";
@@ -843,7 +855,7 @@ function renderOffice() {
         <div class="o-floor">${onFloor.map(a => deskHTML(a, !workers.length)).join("")}${empties.map(e => deskHTML(e, false)).join("")}</div>
       </div>
       <div class="o-right">
-        ${id === "trading" ? farmCard() : ""}
+        ${id === "trading" ? paperCard() + farmCard() : ""}
         <div class="o-card"><div class="o-mono">Needs your OK <span class="o-badge">${pending.length}</span></div>
           ${appr.length ? appr.slice(0, 8).map(x => `<div class="o-appr"><div class="w"><b>${esc(x.what)}</b><span>${esc(x.why)}</span></div>
             ${x.status === "pending" ? `<button class="ok" data-id="${esc(x.id)}" data-d="approved">Approve</button><button class="hold" data-id="${esc(x.id)}" data-d="held">Hold</button>`

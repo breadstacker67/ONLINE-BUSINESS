@@ -256,6 +256,36 @@ Click a plot for its balance, P&L, today's P&L, progress to target and room abov
   `"propfarm": {"types": {"<account name>": "express"}, "sizes": {"<account name>": 100000}}`.
 * Terminal version: `python run.py propfarm`.
 
+## Paper trading on a TopstepX practice account
+
+Tess's paper trader runs the Silver Bullet (the best version from the Backtesting Lab) on a TopstepX
+**Practice** account: MNQ + MES, 1 micro each, London 3-4 AM ET and NY AM 10-11 AM ET, 1:2 R:R, bias from
+the NY midnight open, entries only in the first 45 minutes, quiet days skipped, $300 daily loss cap.
+Settings are in `data/settings.json` → `papertrade`.
+
+- **Practice only, hard lock.** It locks onto one account only if the name starts with `PRAC`, TopstepX
+  marks it simulated, and nothing in the name looks like a Combine, Express Funded or Live account. Every
+  order request is checked against that account id before it's sent. If you have more than one practice
+  account, pin one with `PROJECTX_PRACTICE_ACCOUNT_ID=<id>` in `.env`.
+- **Shadow mode.** Without TopstepX keys (or if the lock refuses), it runs the same rules on Yahoo 5m data
+  and logs what it would have traded. Nothing is sent.
+- **Kill switch.** The red button on `papertrade.html` (also from your phone), or `python run.py papertrade kill`,
+  cancels every order and closes every position on the practice account and blocks new trades until you resume.
+- **Trade log.** `localhost:8000/papertrade.html`, the "Paper trader" card in the Day Trading office, or
+  `python run.py papertrade`.
+
+TopstepX needs ProjectX API access (ProjectX Dashboard → Subscriptions, $14.50/mo with code `topstep`)
+and an API key (TopstepX → Settings → API). Put `PROJECTX_USERNAME` and `PROJECTX_API_KEY` in `.env`.
+Topstep doesn't allow order automation from a VPS or remote server, so it runs on the Mac:
+
+```bash
+scripts/install_papertrader.sh                 # LaunchAgent, starts at login, keeps the Mac awake on power
+python run.py papertrade check                 # practice or shadow, and why
+launchctl kickstart -k gui/$(id -u)/com.onlinebusiness.papertrader   # after a git pull or .env change
+```
+
+The Mac must be awake for the 3 AM ET and 10 AM ET windows (12 AM and 7 AM Pacific).
+
 ## Trading safety
 
 * `sim` (default): local fake account in `data/runtime/sim_account.json`.

@@ -67,7 +67,7 @@
         {
           "id": "mkt-scout",
           "name": "Scout",
-          "role": "Trends + What if research",
+          "role": "What if research",
           "task": "Picking topics",
           "color": "#5aa8ff",
           "look": {

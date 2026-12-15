@@ -55,6 +55,17 @@
   .o-head .online { margin-left:auto; } .o-head .online b { color:#3ddc97; }
   .o-layout { display:grid; grid-template-columns:260px minmax(0,1fr) 300px; gap:16px; align-items:start; }
   .o-right { display:flex; flex-direction:column; gap:14px; }
+  .o-max { border-color:#7c9cff; box-shadow:0 0 24px -10px #7c9cff; }
+  .o-max .log { display:flex; flex-direction:column; gap:6px; max-height:300px; overflow:auto; margin:8px 0; }
+  .o-max .log div { padding:7px 10px; border-radius:10px; font-size:12.5px; line-height:1.4; white-space:pre-wrap; }
+  .o-max .j { align-self:flex-end; background:#7c9cff; color:#0b0820; max-width:85%; }
+  .o-max .mx { align-self:flex-start; background:rgba(255,255,255,.07); max-width:92%; }
+  .o-max .mx small { display:block; color:#8f89b8; font:10px ui-monospace,monospace; margin-top:3px; }
+  .o-max form { display:flex; gap:6px; }
+  .o-max input { flex:1; min-width:0; background:rgba(0,0,0,.35); border:1px solid rgba(160,140,255,.35); color:#fff;
+    border-radius:10px; padding:8px 10px; font:13px ui-sans-serif,system-ui; }
+  .o-max button { background:#7c9cff; color:#0b0820; border:0; border-radius:10px; padding:0 14px; font-weight:700; cursor:pointer; }
+  .o-max button:disabled { opacity:.5; cursor:wait; }
   .o-badge { display:inline-block; min-width:20px; padding:1px 7px; margin-left:6px; border-radius:99px; background:#ff4fa3; color:#fff; text-align:center; }
   .o-chat { display:flex; flex-direction:column; gap:8px; max-height:420px; overflow:auto; }
   .o-chat .m { padding:7px 10px; border-radius:10px; background:rgba(255,255,255,.06); font-size:12px; }
@@ -505,6 +516,17 @@ const VIEWS = {
 
 // ---------- office view: inside a building ----------
 let org = null, officeDept = null, firm = null;
+// chat with Max (Headquarters): POST api/max, history from GET api/max
+let maxChat = [], maxDraft = "", maxBusy = false;
+async function loadMax() { try { const r = await fetch("api/max", { cache:"no-store" }); if (r.ok) maxChat = (await r.json()).history || []; } catch {} }
+const maxCard = () => `<div class="o-card o-max"><div class="o-mono">Chat with Max · runs everything</div>
+  <div class="log" id="max-log">${maxChat.length ? maxChat.slice(-30).map(m => m.role === "j" ? `<div class="j">${esc(m.text)}</div>`
+    : `<div class="mx">${esc(m.text)}${(m.actions || []).length ? `<small>${m.actions.map(a => esc(a.tool) + (a.ok === false ? " ✕" : " ✓")).join(" · ")}</small>` : ""}</div>`).join("")
+    : '<div class="mx">Hi j. Tell me what to do: "add a Thumbnail Designer agent to marketing", "assign Scout: 10 space what-ifs", "run the marketing cycle", "status".</div>'}
+    ${maxBusy ? '<div class="mx">Working on it…</div>' : ""}</div>
+  <form id="max-form"><input id="max-in" placeholder="Tell Max what to do…" autocomplete="off" value="${esc(maxDraft)}" ${maxBusy ? "disabled" : ""}>
+  <button ${maxBusy ? "disabled" : ""}>Send</button></form>
+  <div class="o-note">Max can hire agents, assign tasks, add clients and run cycles. He never posts, spends or trades.</div></div>`;
 // live status from state/tasks.json (written by the Claude Code agents or the Python team)
 const firmKey = id => id === "marketing" ? "maya" : String(id).replace(/^mkt-/, "");
 const firmAgent = id => firm?.agents?.[firmKey(id)];
@@ -637,6 +659,9 @@ function deptPipeline(id) {
 
 function renderOffice() {
   const id = officeDept; if (!id) return;
+  const hadFocus = document.activeElement?.id === "max-in";
+  queueMicrotask(() => { const lg = document.getElementById("max-log"); if (lg) lg.scrollTop = lg.scrollHeight;
+    if (hadFocus || (id === "manager" && !maxBusy)) document.getElementById("max-in")?.focus(); });
   const d = DEPTS[id], el = document.getElementById("office");
   const heads = d.members.map(m => ({ ...TEAM[m], id:m, color:hex(TEAM[m].color), task:firmAgent(m)?.activity || headTask(m), live:firmAgent(m)?.status }));
   const workers = workersOf(id).map(w => ({ ...w, color:w.color || "#c8c2f0", look:w.look || { screen:"lines" },
@@ -673,6 +698,7 @@ function renderOffice() {
         <div class="o-floor">${onFloor.map(a => deskHTML(a, !workers.length)).join("")}${empties.map(e => deskHTML(e, false)).join("")}</div>
       </div>
       <div class="o-right">
+        ${id === "manager" ? maxCard() : ""}
         <div class="o-card"><div class="o-mono">Needs your OK <span class="o-badge">${pending.length}</span></div>
           ${appr.length ? appr.slice(0, 8).map(x => `<div class="o-appr"><div class="w"><b>${esc(x.what)}</b><span>${esc(x.why)}</span></div>
             ${x.status === "pending" ? `<button class="ok" data-id="${esc(x.id)}" data-d="approved">Approve</button><button class="hold" data-id="${esc(x.id)}" data-d="held">Hold</button>`
@@ -700,8 +726,26 @@ document.getElementById("office").addEventListener("click", async e => {
   } catch (err) { msg.textContent = "Couldn't save: start the site with python run.py serve so the buttons work."; msg.style.color = "#ff8fa3"; }
 });
 
+document.getElementById("office").addEventListener("input", e => { if (e.target.id === "max-in") maxDraft = e.target.value; });
+document.getElementById("office").addEventListener("submit", async e => {
+  if (e.target.id !== "max-form") return;
+  e.preventDefault();
+  const message = maxDraft.trim(); if (!message || maxBusy) return;
+  maxChat.push({ role:"j", text:message }); maxDraft = ""; maxBusy = true; renderOffice();
+  try {
+    const r = await fetch("api/max", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ message }) });
+    const out = await r.json();
+    if (!r.ok) throw new Error(out.error || r.status);
+    maxChat.push({ role:"max", text:out.reply, actions:out.actions });
+  } catch (err) { maxChat.push({ role:"max", text:"I can't hear you: start the site with python run.py serve so this chat works." }); }
+  maxBusy = false;
+  await loadOrg(); await refresh();
+  renderOffice();
+});
+
 function openOffice(id) {
   officeDept = id;
+  if (id === "manager") loadMax().then(() => officeDept === "manager" && renderOffice());
   window.closePanel();
   renderOffice();
   document.getElementById("office").classList.add("open");

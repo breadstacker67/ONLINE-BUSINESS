@@ -7,6 +7,7 @@
   python run.py loop --minutes 15             keep cycling (trading hours etc.)
   python run.py topstepx         check the read-only TopstepX connection
   python run.py backtest --source topstepx:MNQ:5m   backtest on TopstepX futures data
+  python run.py max              chat with Max at Headquarters (or: python run.py max "add a Thumbnail agent to marketing")
 """
 from __future__ import annotations
 
@@ -86,7 +87,7 @@ def cmd_topstepx(args) -> None:
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
-    """Serves web/ plus a tiny API: GET /api/org, GET /api/tasks, GET/POST /api/approvals."""
+    """Serves web/ plus a tiny API: GET /api/org, GET /api/tasks, GET/POST /api/approvals, GET/POST /api/max."""
 
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=str(config.WEB), **kw)
@@ -104,6 +105,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self._json(json.loads((config.DATA / "org.json").read_text()))
         if self.path.startswith("/api/approvals"):
             return self._json(approvals.load())
+        if self.path.startswith("/api/max"):
+            from ecosystem import hq
+            return self._json({"history": hq.history()[-40:]})
         if self.path.startswith("/api/tasks"):
             from ecosystem import firm
             brief = firm.STATE / "brief.md"
@@ -113,6 +117,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
+        if self.path.startswith("/api/max"):
+            from ecosystem import hq
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                message = str(body["message"]).strip()[:4000]
+            except (KeyError, ValueError, json.JSONDecodeError) as exc:
+                return self._json({"error": str(exc)}, 400)
+            if not message:
+                return self._json({"error": "empty message"}, 400)
+            return self._json(hq.chat(message))
         if not self.path.startswith("/api/approvals"):
             return self._json({"error": "not found"}, 404)
         try:
@@ -121,6 +135,24 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         except (KeyError, ValueError, json.JSONDecodeError) as exc:
             return self._json({"error": str(exc)}, 400)
         return self._json(item)
+
+
+def cmd_max(args) -> None:
+    from ecosystem import hq
+    if args.message:
+        print(hq.chat(" ".join(args.message))["reply"])
+        return
+    print("Chat with Max at Headquarters. Type an order, or 'quit' to leave.")
+    while True:
+        try:
+            msg = input("you> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return
+        if msg.lower() in ("quit", "exit", "q"):
+            return
+        if msg:
+            print("max>", hq.chat(msg)["reply"])
 
 
 def cmd_serve(args) -> None:
@@ -143,6 +175,8 @@ def main() -> None:
     tx = sub.add_parser("topstepx", help="check the TopstepX connection (read-only)")
     tx.add_argument("--symbol", default="MNQ")
     tx.add_argument("--timeframe", default="5m")
+    mx = sub.add_parser("max", help="chat with Max at Headquarters")
+    mx.add_argument("message", nargs="*")
     lp = sub.add_parser("loop")
     lp.add_argument("--minutes", type=float, default=15)
     lp.add_argument("--live", action="store_true")
@@ -155,6 +189,8 @@ def main() -> None:
             cmd_backtest(args)
         elif args.cmd == "topstepx":
             cmd_topstepx(args)
+        elif args.cmd == "max":
+            cmd_max(args)
         elif args.cmd == "serve":
             cmd_serve(args)
         elif args.cmd == "loop":

@@ -16,6 +16,27 @@ Backtesting Lab, and approved strategies cross the skybridge to Tess on the trad
 
 ![3D world](docs/world.png)
 
+## Talk to Max (Headquarters)
+
+Max runs the whole company for you. Open the **Headquarters** office on the dashboard and type in **Chat with Max**,
+or use the terminal or Claude Code:
+
+```bash
+python run.py max                                   # chat in the terminal
+python run.py max "add a Thumbnail Designer agent to marketing"
+```
+```
+/max assign Scout: find 10 space what-ifs           # inside Claude Code
+```
+
+Things you can tell him: hire an agent into any department (named by role; in marketing he also writes its
+`.claude/agents/` file), change an agent, assign a task (it lands in `state/tasks.json` for the next cycle), add,
+pause or reactivate a client, run the marketing cycle or every department, and "status".
+With Claude credentials he understands any wording; without them he still handles those simple orders.
+
+Max can't post, send, spend or trade: he has no tools for it. Removing an agent goes to **Needs your OK** first,
+and he does it once you approve. Trading cycles he starts are sim/paper only.
+
 ## Inside each building
 
 Click any building (or its name in the left menu) to step inside its office: every agent in that

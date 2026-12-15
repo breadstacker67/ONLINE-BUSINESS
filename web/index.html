@@ -734,6 +734,22 @@ function deptPipeline(id) {
   return [...fut, ...tsx, ...tsxTests, ...(A.trader?.signals || []).map(sg => P(`${sg.symbol} · ${sg.strategy}`, sg.signal.toUpperCase(), sg.signal === "long" ? "#3ddc97" : sg.signal === "short" ? "#ff5d6c" : "#8f89b8"))];
 }
 
+// Prop farm: every TopstepX eval + funded account as a crop plot (read-only, web/propfarm.html)
+let farmSum = null;
+async function loadFarm() {
+  try { const r = await fetch("api/propfarm", { cache:"no-store" }); if (r.ok) farmSum = await r.json(); } catch {}
+  if (officeDept === "trading") renderOffice();
+}
+function farmCard() {
+  const t = farmSum?.totals, sample = farmSum && farmSum.source !== "topstepx";
+  return `<div class="o-card" style="border-color:#ffb43c;box-shadow:0 0 24px -10px #ffb43c">
+    <div class="o-mono" style="color:#ffd36a">Prop farm${sample ? " · sample data" : ""}</div>
+    ${t ? `<div style="font:800 20px ui-sans-serif,system-ui;margin:6px 0 2px">${t.evals} evals · ${t.funded} funded</div>
+      <div class="o-note" style="margin-top:0">Total P&amp;L ${money(t.pnl)} · ${t.passed} passed · ${t.blown} blown</div>` : '<div class="o-note">Loading accounts…</div>'}
+    <a href="propfarm.html" style="display:block;text-align:center;margin-top:10px;padding:9px;border-radius:10px;background:#ffb43c;color:#2a1405;font-weight:800;text-decoration:none">Open the Prop Farm →</a>
+    <div class="o-note">Read-only view of your TopstepX accounts. It never trades.</div></div>`;
+}
+
 function renderOffice() {
   const id = officeDept; if (!id) return;
   const hadFocus = document.activeElement?.id === "max-in";
@@ -776,6 +792,7 @@ function renderOffice() {
       </div>
       <div class="o-right">
         ${id === "manager" ? maxCard() : ""}
+        ${id === "trading" ? farmCard() : ""}
         <div class="o-card"><div class="o-mono">Needs your OK <span class="o-badge">${pending.length}</span></div>
           ${appr.length ? appr.slice(0, 8).map(x => `<div class="o-appr"><div class="w"><b>${esc(x.what)}</b><span>${esc(x.why)}</span></div>
             ${x.status === "pending" ? `<button class="ok" data-id="${esc(x.id)}" data-d="approved">Approve</button><button class="hold" data-id="${esc(x.id)}" data-d="held">Hold</button>`
@@ -823,6 +840,7 @@ document.getElementById("office").addEventListener("submit", async e => {
 function openOffice(id) {
   officeDept = id;
   if (id === "manager") loadMax().then(() => officeDept === "manager" && renderOffice());
+  if (id === "trading") loadFarm();
   window.closePanel();
   renderOffice();
   document.getElementById("office").classList.add("open");
@@ -905,7 +923,7 @@ function frame(dt, t) {
 window.__frame = frame; // lets tests render a single frame
 renderer.setAnimationLoop(() => { const dt = Math.min(clock.getDelta(), 0.05); frame(dt, clock.elapsedTime); });
 
-loadOrg().then(refresh);
+loadOrg().then(refresh).then(() => { const h = location.hash.slice(1); if (DEPTS[h]) openOffice(h); });
 setInterval(() => loadOrg().then(refresh), 10000);
 </script>
 </body>

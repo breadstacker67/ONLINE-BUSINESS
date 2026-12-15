@@ -1,0 +1,16 @@
+{
+  "note": "SAMPLE accounts for the prop farm until TopstepX keys are in .env. Not real.",
+  "accounts": [
+    {"id": 9001, "name": "EXPRESS-50K-SAMPLE-1", "balance": 51840.50, "canTrade": true, "simulated": true},
+    {"id": 9002, "name": "EXPRESS-50K-SAMPLE-2", "balance": 50410.00, "canTrade": true, "simulated": true},
+    {"id": 9003, "name": "EXPRESS-50K-SAMPLE-3", "balance": 50000.00, "canTrade": true, "simulated": true},
+    {"id": 9101, "name": "50KTC-SAMPLE-1", "balance": 52310.25, "canTrade": true, "simulated": true},
+    {"id": 9102, "name": "50KTC-SAMPLE-2", "balance": 49120.00, "canTrade": true, "simulated": true},
+    {"id": 9103, "name": "100KTC-SAMPLE-3", "balance": 98650.75, "canTrade": true, "simulated": true},
+    {"id": 9104, "name": "50KTC-SAMPLE-4", "balance": 53075.00, "canTrade": true, "simulated": true},
+    {"id": 9105, "name": "50KTC-SAMPLE-5", "balance": 47960.00, "canTrade": false, "simulated": true},
+    {"id": 9106, "name": "50KTC-SAMPLE-6", "balance": 51120.00, "canTrade": true, "simulated": true},
+    {"id": 9107, "name": "50KTC-SAMPLE-7", "balance": 50000.00, "canTrade": true, "simulated": true},
+    {"id": 9108, "name": "50KTC-SAMPLE-8", "balance": 50640.50, "canTrade": true, "simulated": true}
+  ]
+}

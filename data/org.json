@@ -1,5 +1,5 @@
 {
-  "_help": "Departments and their agents. Add a worker to any department's workers list and it gets a desk in that building's office view. Fields: id, name, role, task (what it is working on), color (hex).",
+  "_help": "Departments and their agents. Add a worker to any department's workers list and it gets a desk in that building's office. Fields: id, name (shown on the desk; use the role), role, task (what it's working on now), about (what it does), color (hex), look.",
   "departments": {
     "manager": {
       "heads": [
@@ -11,7 +11,112 @@
       "heads": [
         "marketing"
       ],
-      "workers": []
+      "workers": [
+        {
+          "id": "mkt-analyst",
+          "name": "Analyst",
+          "role": "Insights",
+          "task": "Tracking client growth",
+          "color": "#41d1ff",
+          "look": {
+            "hair": "#2a1b12",
+            "acc": "glasses",
+            "screen": "chart"
+          },
+          "about": "Reads views, followers and engagement for every client and writes the weekly report on what's working."
+        },
+        {
+          "id": "mkt-community",
+          "name": "Community",
+          "role": "Comments",
+          "task": "Answering DMs",
+          "color": "#ff9a3c",
+          "look": {
+            "hair": "#3b2a20",
+            "acc": "headset",
+            "screen": "chat"
+          },
+          "about": "Drafts replies to comments and DMs in the client's voice. Replies wait for your OK before they're sent."
+        },
+        {
+          "id": "mkt-publisher",
+          "name": "Publisher",
+          "role": "Posting",
+          "task": "Scheduling posts",
+          "color": "#ff5fb8",
+          "look": {
+            "hair": "#1d1530",
+            "acc": "cap",
+            "screen": "bars"
+          },
+          "about": "Builds the posting calendar and prepares each post. Nothing goes live until you approve it."
+        },
+        {
+          "id": "mkt-designer",
+          "name": "Designer",
+          "role": "Thumbnails",
+          "task": "Making thumbnails",
+          "color": "#4fe08a",
+          "look": {
+            "hair": "#2a1b12",
+            "acc": "cap",
+            "screen": "brief"
+          },
+          "about": "Designs thumbnails, cover images and graphics that match each client's brand."
+        },
+        {
+          "id": "mkt-scout",
+          "name": "Scout",
+          "role": "Trends",
+          "task": "Picking topics",
+          "color": "#5aa8ff",
+          "look": {
+            "hair": "#5a3a22",
+            "acc": "glasses",
+            "screen": "bars"
+          },
+          "about": "Finds trending topics, sounds and hooks in each client's niche."
+        },
+        {
+          "id": "mkt-writer",
+          "name": "Writer",
+          "role": "Scripts",
+          "task": "Writing scripts",
+          "color": "#b07cff",
+          "look": {
+            "hair": "#111",
+            "acc": "none",
+            "screen": "lines"
+          },
+          "about": "Writes video scripts, hooks and captions from Scout's topics."
+        },
+        {
+          "id": "mkt-clipper",
+          "name": "Clipper",
+          "role": "Best moments",
+          "task": "Cutting clips",
+          "color": "#ff5d6c",
+          "look": {
+            "hair": "#111",
+            "acc": "visor",
+            "screen": "chart"
+          },
+          "about": "Finds the best moments in long videos and cuts them into short clips."
+        },
+        {
+          "id": "mkt-editor",
+          "name": "Editor",
+          "role": "Captions + pacing",
+          "task": "Captions + pacing",
+          "color": "#ffd23f",
+          "look": {
+            "hair": "#b5531e",
+            "acc": "headset",
+            "screen": "lines"
+          },
+          "about": "Adds captions, cuts dead air and tightens pacing so videos hold attention."
+        }
+      ]
     },
     "finance": {
       "heads": [
@@ -25,107 +130,6 @@
         "trader"
       ],
       "workers": []
-    },
-    "studio": {
-      "heads": [],
-      "workers": [
-        {
-          "id": "analyst",
-          "name": "Analyst",
-          "role": "Insights",
-          "task": "Ready for the weekly report",
-          "color": "#41d1ff",
-          "look": {
-            "hair": "#2a1b12",
-            "acc": "glasses",
-            "screen": "chart"
-          }
-        },
-        {
-          "id": "community",
-          "name": "Community",
-          "role": "Comments",
-          "task": "Ready to answer comments",
-          "color": "#ff9a3c",
-          "look": {
-            "hair": "#3b2a20",
-            "acc": "headset",
-            "screen": "chat"
-          }
-        },
-        {
-          "id": "publisher",
-          "name": "Publisher",
-          "role": "Posting",
-          "task": "Ready to schedule posts (needs your OK)",
-          "color": "#ff5fb8",
-          "look": {
-            "hair": "#1d1530",
-            "acc": "cap",
-            "screen": "bars"
-          }
-        },
-        {
-          "id": "designer",
-          "name": "Designer",
-          "role": "Thumbnails",
-          "task": "Ready for the next thumbnail",
-          "color": "#4fe08a",
-          "look": {
-            "hair": "#2a1b12",
-            "acc": "cap",
-            "screen": "brief"
-          }
-        },
-        {
-          "id": "scout",
-          "name": "Scout",
-          "role": "Trends",
-          "task": "Ready to research topics",
-          "color": "#5aa8ff",
-          "look": {
-            "hair": "#5a3a22",
-            "acc": "glasses",
-            "screen": "bars"
-          }
-        },
-        {
-          "id": "writer",
-          "name": "Writer",
-          "role": "Scripts",
-          "task": "Ready to write a script",
-          "color": "#b07cff",
-          "look": {
-            "hair": "#111",
-            "acc": "none",
-            "screen": "lines"
-          }
-        },
-        {
-          "id": "clipper",
-          "name": "Clipper",
-          "role": "Best moments",
-          "task": "Ready to cut clips",
-          "color": "#ff5d6c",
-          "look": {
-            "hair": "#111",
-            "acc": "visor",
-            "screen": "chart"
-          }
-        },
-        {
-          "id": "editor",
-          "name": "Editor",
-          "role": "Captions + pacing",
-          "task": "Ready to edit",
-          "color": "#ffd23f",
-          "look": {
-            "hair": "#b5531e",
-            "acc": "headset",
-            "screen": "lines"
-          }
-        }
-      ]
     }
   }
 }

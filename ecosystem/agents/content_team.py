@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 from datetime import date
 
 from .. import approvals, firm
@@ -77,6 +78,15 @@ class Worker:
         self.world.log(self.ui_id, f"{self.active} for {client['name']} → {rel}")
 
 
+def _scene_folders(client: dict) -> dict:
+    """inputs/footage/<client>/<video-slug>/scene-NN.mp4 -> {video-slug: [file names]}"""
+    root = firm.INPUTS / "footage" / client["slug"]
+    if not root.exists():
+        return {}
+    return {d.name: sorted(f.name for f in d.glob("scene-*.*")) for d in sorted(root.iterdir())
+            if d.is_dir() and any(d.glob("scene-*.*"))}
+
+
 def _inputs(kind: str, client: dict, patterns: tuple) -> list:
     folder = firm.INPUTS / kind / client["slug"]
     return sorted(p for pat in patterns for p in folder.glob(pat)) if folder.exists() else []
@@ -139,7 +149,10 @@ class Writer(Worker):
         return (f"Scout's ideas:\n{work['scout']}\n\nFor the top 3 picks write, as the brief's platforms call for: "
                 "a 30-60s Shorts/TikTok script (hook in the first 2 seconds, beats, on-screen text, CTA), an "
                 "Instagram caption, an X post, and for the best one a YouTube outline. Give 2-3 hook variations per "
-                "piece. End with 'Hand to Clipper' and 'Hand to Designer'.")
+                "piece. For every short video also give a video-slug and a '### Scenes' table for AI video generation "
+                "(Higgsfield): scene 01, 02..., duration 5s or 10s (10-14 scenes for 60-90s), what we see (action, "
+                "setting, camera move; never text or numbers in the picture), VO line, on-screen text (HUD value, "
+                "caption). End with 'Hand to Clipper' and 'Hand to Designer'.")
 
 
 class Clipper(Worker):
@@ -148,6 +161,14 @@ class Clipper(Worker):
     needs = ("writer",)
 
     def prompt(self, client, work):
+        scenes = _scene_folders(client)
+        if scenes:
+            listing = "\n".join(f"- {slug}: {', '.join(names)}" for slug, names in scenes.items())
+            return (f"Generated scene clips from Higgsfield, per video folder:\n{listing}\n\nDesigner's notes:\n"
+                    f"{(work.get('designer') or '')[:3000]}\n\nFor each video: which scenes are present, which are "
+                    "missing (compare with the scene list), and the ffmpeg concat plan for the rough cut "
+                    "(1080x1920, 30fps, scene order). (The Claude Code Clipper runs ffmpeg; here write the plan.) "
+                    "End with 'Hand to Editor'.")
         files = _inputs("footage", client, ("*.txt", "*.srt", "*.vtt"))
         if not files:
             work["_clipper_skip"] = f"Needs footage or a transcript in inputs/footage/{client['slug']}/"
@@ -176,7 +197,24 @@ class Designer(Worker):
     def prompt(self, client, work):
         return (f"Scripts:\n{work['writer']}\n\nFor each piece: cover image brief; for YouTube 2 thumbnail options "
                 "(A/B). On-image text 4 words or fewer, in the brief's colors and fonts. Add a ready-to-paste AI "
-                "image prompt for each. End with 'Hand to Publisher'.")
+                "image prompt for each. Then, for every video with a '### Scenes' table, write its Higgsfield prompt "
+                "file, starting with a line '# Higgsfield prompts · <video-slug>': settings (9:16, durations), the "
+                "brief's character reference and style line word for word, the folder to save clips to "
+                "(inputs/footage/<client>/<video-slug>/scene-NN.mp4), then one '## Scene NN · <time> · <duration> · 9:16' "
+                "section per scene with a self-contained copy-paste prompt in a code block (character reference + "
+                "action + setting + camera + style line, no text in the picture) and what Editor adds later. "
+                "End with 'Hand to Publisher'.")
+
+    def after(self, client, work, rel):
+        """Split each '# Higgsfield prompts · <slug>' section into its own copy-paste file."""
+        parts = re.split(r"(?m)^# Higgsfield prompts · ", work.get(self.key) or "")
+        today = str(date.today())
+        for part in parts[1:]:
+            slug = re.sub(r"[^a-z0-9]+", "-", part.splitlines()[0].lower()).strip("-")[:40] or "video"
+            out = firm.OUTPUTS / self.key / f"{client['slug']}-{today}-{slug}-higgsfield.md"
+            out.write_text("# Higgsfield prompts · " + part.strip() + "\n")
+            firm.log(self.key, f"higgsfield prompts for {slug}", str(out.relative_to(firm.config.ROOT)), client["slug"])
+        super().after(client, work, rel)
 
 
 class Publisher(Worker):

@@ -218,6 +218,20 @@ and refuses order and position endpoints before any request is sent. Nothing is 
 
 One-off test: `python run.py backtest --source topstepx:MNQ:5m`
 
+### Prop farm
+
+Every TopstepX Trading Combine (eval) and Express Funded account is a crop plot on a 3D night farm:
+open the Day Trading office and click **Open the Prop Farm**, or go to `http://localhost:8000/propfarm.html`.
+Evals are signed `E01`, `E02`…, funded accounts `FUND-1`, `FUND-2`…. An eval's crop grows from green
+to gold as it gets closer to its profit target; funded plots are a full golden harvest; a blown account is bare dirt.
+Click a plot for its balance, P&L, today's P&L, progress to target and room above the loss limit.
+
+* Read-only: the page only reads `GET /api/propfarm`, which only calls TopstepX's account search. It never trades.
+* Without keys in `.env` it shows the sample accounts in `data/propfarm_sample.json` and says so.
+* The type and size come from the account name. If one is wrong, pin it in `data/settings.json`:
+  `"propfarm": {"types": {"<account name>": "express"}, "sizes": {"<account name>": 100000}}`.
+* Terminal version: `python run.py propfarm`.
+
 ## Trading safety
 
 * `sim` (default): local fake account in `data/runtime/sim_account.json`.

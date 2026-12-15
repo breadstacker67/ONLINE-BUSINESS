@@ -9,6 +9,7 @@
   python run.py backtest --source topstepx:MNQ:5m   backtest on TopstepX futures data
   python run.py lab              ICT Silver Bullet on MNQ from your newest TradingView export (+ Topstep check)
   python run.py money            revenue / costs / profit  (money add cost 19 Higgsfield --dept marketing --monthly)
+  python run.py propfarm         list your TopstepX evals and funded accounts (read-only; 3D farm at /propfarm.html)
   python run.py max              chat with Max at Headquarters (or: python run.py max "add a Thumbnail agent to marketing")
 """
 from __future__ import annotations
@@ -161,6 +162,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path.startswith("/api/money"):
             from ecosystem import money
             return self._json(money.summary())
+        if self.path.startswith("/api/propfarm"):
+            from ecosystem import propfarm
+            return self._json(propfarm.load())
         if self.path.startswith("/api/tasks"):
             from ecosystem import firm
             brief = firm.STATE / "brief.md"
@@ -223,6 +227,17 @@ def cmd_serve(args) -> None:
     http.server.ThreadingHTTPServer(("127.0.0.1", args.port), handler).serve_forever()
 
 
+def cmd_propfarm(args) -> None:
+    from ecosystem import propfarm
+    farm = propfarm.load()
+    print(f"PROP FARM ({farm['source']}): {farm['note']}\n")
+    print(f"{'plot':<8}{'account':<26}{'type':<17}{'balance':>12}{'P&L':>11}{'today':>10}  status")
+    for a in farm["accounts"]:
+        print(f"{a['plot']:<8}{a['name'][:25]:<26}{a['type_label']:<17}{a['balance']:>12,.2f}{a['pnl']:>+11,.2f}{a['today']:>+10,.2f}  {a['status']}")
+    t = farm["totals"]
+    print(f"\n{t['evals']} evals, {t['funded']} funded, {t['passed']} passed, {t['blown']} blown. Total P&L {t['pnl']:+,.2f}. Read-only: nothing was traded.")
+
+
 def main() -> None:
     config.load_env()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -248,6 +263,7 @@ def main() -> None:
     lb = sub.add_parser("lab", help="futures backtests (ICT Silver Bullet) on TradingView exports")
     lb.add_argument("--source", help="CSV path, 'tradingview' (newest in inputs/tradingview/), yahoo:MNQ=F:5m, demo-intraday:MNQ")
     lb.add_argument("--setup", help="silver_bullet")
+    sub.add_parser("propfarm", help="your TopstepX evals and funded accounts (read-only)")
     mx = sub.add_parser("max", help="chat with Max at Headquarters")
     mx.add_argument("message", nargs="*")
     lp = sub.add_parser("loop")
@@ -268,6 +284,8 @@ def main() -> None:
             cmd_money(args)
         elif args.cmd == "lab":
             cmd_lab(args)
+        elif args.cmd == "propfarm":
+            cmd_propfarm(args)
         elif args.cmd == "max":
             cmd_max(args)
         elif args.cmd == "serve":

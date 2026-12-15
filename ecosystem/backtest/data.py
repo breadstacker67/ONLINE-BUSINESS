@@ -81,7 +81,13 @@ def synthetic(n: int = 500, start: float = 100.0, seed: int = 7,
 
 
 def get_bars(source: str) -> tuple[list[Bar], str]:
-    """source: path to a CSV, 'yahoo:SPY', 'demo' or 'demo:SPY'. Returns (bars, label)."""
+    """source: path to a CSV, 'yahoo:SPY', 'topstepx:MNQ:5m', 'demo' or 'demo:SPY'.
+    Returns (bars, label)."""
+    if source.startswith("topstepx:"):
+        from ..topstepx import TopstepX
+        parts = source.split(":")
+        symbol, tf = parts[1], (parts[2] if len(parts) > 2 else "5m")
+        return TopstepX().bars(symbol, tf), f"{symbol} {tf} (TopstepX)"
     if source == "demo" or source.startswith("demo:"):
         name = source.split(":", 1)[1] if ":" in source else "DEMO"
         seed = sum(ord(c) * (i + 1) for i, c in enumerate(name))

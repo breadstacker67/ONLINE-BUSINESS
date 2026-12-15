@@ -5,6 +5,8 @@
   python run.py serve            open the 3D world at http://localhost:8000
   python run.py backtest --source yahoo:SPY   backtest every strategy on one market
   python run.py loop --minutes 15             keep cycling (trading hours etc.)
+  python run.py topstepx         check the read-only TopstepX connection
+  python run.py backtest --source topstepx:MNQ:5m   backtest on TopstepX futures data
 """
 from __future__ import annotations
 
@@ -67,6 +69,22 @@ def cmd_backtest(args) -> None:
     print(f"\nPine Script for the top strategy (paste into TradingView > Pine Editor):\n\n{best.pine()}")
 
 
+def cmd_topstepx(args) -> None:
+    from ecosystem.topstepx import TopstepX, TopstepXError
+    try:
+        tx = TopstepX()
+        accounts = tx.accounts()
+        print(f"Logged in to TopstepX. {len(accounts)} active account(s):")
+        for a in accounts:
+            print(f"  {a['name']:<28} balance ${a['balance']:,.2f}  canTrade={a['canTrade']}  simulated={a['simulated']}")
+        bars = tx.bars(args.symbol, args.timeframe, limit=200)
+        print(f"\n{args.symbol} {args.timeframe}: {len(bars)} bars, last close {bars[-1]['close']} at {bars[-1]['time']:%Y-%m-%d %H:%M} UTC")
+        print("\nRead-only connection works. Backtest it with:")
+        print(f"  python run.py backtest --source topstepx:{args.symbol}:{args.timeframe}")
+    except TopstepXError as exc:
+        sys.exit(f"TopstepX: {exc}")
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     """Serves web/ plus a tiny API: GET /api/org, GET/POST /api/approvals."""
 
@@ -116,6 +134,9 @@ def main() -> None:
     b.add_argument("--source", default="demo", help="CSV path, yahoo:SYMBOL, or demo")
     s = sub.add_parser("serve")
     s.add_argument("--port", type=int, default=8000)
+    tx = sub.add_parser("topstepx", help="check the TopstepX connection (read-only)")
+    tx.add_argument("--symbol", default="MNQ")
+    tx.add_argument("--timeframe", default="5m")
     lp = sub.add_parser("loop")
     lp.add_argument("--minutes", type=float, default=15)
     lp.add_argument("--live", action="store_true")
@@ -126,6 +147,8 @@ def main() -> None:
             cycle(args.live, not args.no_plan)
         elif args.cmd == "backtest":
             cmd_backtest(args)
+        elif args.cmd == "topstepx":
+            cmd_topstepx(args)
         elif args.cmd == "serve":
             cmd_serve(args)
         elif args.cmd == "loop":

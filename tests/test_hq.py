@@ -73,3 +73,20 @@ def test_max_has_no_tools_to_post_spend_or_trade():
     names = " ".join(hq.TOOLS)
     for bad in ("post", "publish", "send", "email", "trade", "order", "buy", "sell", "spend", "pay"):
         assert bad not in names
+
+
+def test_department_managers_are_scoped(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    out = hq.chat("hire a Trend Researcher", llm=Offline(), manager="maya")
+    assert "Hired Trend Researcher into marketing" in out["reply"]
+    out = hq.chat("add a Bookkeeper agent to finance", llm=Offline(), manager="maya")
+    assert "only hires into marketing" in out["reply"]
+    out = hq.chat("assign clipper: cut the moon video", llm=Offline(), manager="felix")
+    assert "works in marketing" in out["reply"]
+    assert "can't do run_lab" in hq.call_tool("run_lab", {}, "maya")["error"]
+    out = hq.chat("log cost 30 data feed monthly", llm=Offline(), manager="bea")
+    from ecosystem import money
+    assert [r for r in money.load() if r["description"] == "data feed"][0]["department"] == "trading"
+    assert hq.history("maya") and hq.history("bea") and not hq.history("tess")
+    names = {s["name"] for s in hq.tool_specs("tess")}
+    assert "run_cycle" not in names and "add_client" not in names and "trading_status" in names

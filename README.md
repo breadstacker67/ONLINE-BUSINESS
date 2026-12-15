@@ -34,8 +34,12 @@ Claude subscription ($20/mo placeholder): edit those amounts to match your plans
 
 ## Talk to Max (Headquarters)
 
-Max runs the whole company for you. Open the **Headquarters** office on the dashboard and type in **Chat with Max**,
-or use the terminal or Claude Code:
+All five managers sit at Headquarters: **Max** (runs everything), **Maya** (AI Marketing Firm), **Felix** (Finance),
+**Bea** (Backtesting Lab) and **Tess** (Trading Floor). Each has a chat in the **Managers sidebar** on the left of the
+dashboard (reachable from every view; click a face, or a manager's desk in the Headquarters office). Each manager only
+acts inside their own department; Max can do everything. From the terminal: `python run.py chat maya "status"`.
+
+Max runs the whole company for you, from the sidebar, the terminal or Claude Code:
 
 ```bash
 python run.py max                                   # chat in the terminal

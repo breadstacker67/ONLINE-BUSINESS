@@ -9,6 +9,7 @@
   python run.py backtest --source topstepx:MNQ:5m   backtest on TopstepX futures data
   python run.py lab              ICT Silver Bullet on MNQ from your newest TradingView export (+ Topstep check)
   python run.py money            revenue / costs / profit  (money add cost 19 Higgsfield --dept marketing --monthly)
+  python run.py chat maya       chat with any manager (max, maya, felix, bea, tess)
   python run.py max              chat with Max at Headquarters (or: python run.py max "add a Thumbnail agent to marketing")
 """
 from __future__ import annotations
@@ -155,9 +156,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self._json(json.loads((config.DATA / "org.json").read_text()))
         if self.path.startswith("/api/approvals"):
             return self._json(approvals.load())
-        if self.path.startswith("/api/max"):
+        if self.path.startswith("/api/max") or self.path.startswith("/api/chat"):
+            from urllib.parse import parse_qs, urlparse
             from ecosystem import hq
-            return self._json({"history": hq.history()[-40:]})
+            who = parse_qs(urlparse(self.path).query).get("manager", ["max"])[0]
+            if who not in hq.MANAGERS:
+                return self._json({"error": f"unknown manager {who}"}, 404)
+            return self._json({"manager": who, "history": hq.history(who)[-40:],
+                               "managers": {k: {"name": v["name"], "title": v["title"]} for k, v in hq.MANAGERS.items()}})
         if self.path.startswith("/api/money"):
             from ecosystem import money
             return self._json(money.summary())
@@ -179,16 +185,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             except (KeyError, ValueError, TypeError, json.JSONDecodeError) as exc:
                 return self._json({"error": str(exc)}, 400)
             return self._json({"row": row, "summary": money.summary()})
-        if self.path.startswith("/api/max"):
+        if self.path.startswith("/api/max") or self.path.startswith("/api/chat"):
             from ecosystem import hq
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                 message = str(body["message"]).strip()[:4000]
+                who = str(body.get("manager") or "max").lower()
+                if who not in hq.MANAGERS:
+                    raise ValueError(f"unknown manager {who}")
             except (KeyError, ValueError, json.JSONDecodeError) as exc:
                 return self._json({"error": str(exc)}, 400)
             if not message:
                 return self._json({"error": "empty message"}, 400)
-            return self._json(hq.chat(message))
+            return self._json(hq.chat(message, manager=who))
         if not self.path.startswith("/api/approvals"):
             return self._json({"error": "not found"}, 404)
         try:
@@ -199,12 +208,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return self._json(item)
 
 
-def cmd_max(args) -> None:
+def cmd_max(args, who: str = "max") -> None:
     from ecosystem import hq
+    if who not in hq.MANAGERS:
+        sys.exit(f"Pick a manager: {', '.join(hq.MANAGERS)}")
+    name = hq.MANAGERS[who]["name"]
     if args.message:
-        print(hq.chat(" ".join(args.message))["reply"])
+        print(hq.chat(" ".join(args.message), manager=who)["reply"])
         return
-    print("Chat with Max at Headquarters. Type an order, or 'quit' to leave.")
+    print(f"Chat with {name} ({hq.MANAGERS[who]['title']}). Type an order, or 'quit' to leave.")
     while True:
         try:
             msg = input("you> ").strip()
@@ -214,7 +226,7 @@ def cmd_max(args) -> None:
         if msg.lower() in ("quit", "exit", "q"):
             return
         if msg:
-            print("max>", hq.chat(msg)["reply"])
+            print(f"{who}>", hq.chat(msg, manager=who)["reply"])
 
 
 def cmd_serve(args) -> None:
@@ -250,6 +262,9 @@ def main() -> None:
     lb.add_argument("--setup", help="silver_bullet")
     mx = sub.add_parser("max", help="chat with Max at Headquarters")
     mx.add_argument("message", nargs="*")
+    ch = sub.add_parser("chat", help="chat with a manager: max, maya, felix, bea or tess")
+    ch.add_argument("manager")
+    ch.add_argument("message", nargs="*")
     lp = sub.add_parser("loop")
     lp.add_argument("--minutes", type=float, default=15)
     lp.add_argument("--live", action="store_true")
@@ -270,6 +285,8 @@ def main() -> None:
             cmd_lab(args)
         elif args.cmd == "max":
             cmd_max(args)
+        elif args.cmd == "chat":
+            cmd_max(args, args.manager.lower())
         elif args.cmd == "serve":
             cmd_serve(args)
         elif args.cmd == "loop":

@@ -67,14 +67,14 @@ const DEPTS = {
   manager:   { title:"Headquarters",       color:0x7c9cff, pos:[0,0,0],     radius:6.5, members:["manager"] },
   marketing: { title:"Marketing Firm",     color:0xff5fa2, pos:[-15,0,-9],  radius:6.5, members:["marketing"] },
   finance:   { title:"Finance",            color:0xf5b942, pos:[15,0,-9],   radius:6.5, members:["finance"] },
-  trading:   { title:"Trading Department", color:0x3ddc97, pos:[0,0,15],    radius:9.5, members:["backtester", "trader"] },
+  trading:   { title:"Day Trading Department", color:0x3ddc97, pos:[0,0,15],    radius:9.5, members:["backtester", "trader"] },
 };
 const TEAM = {
   manager:    { name:"Max",   role:"Manager / chief of staff", color:0x7c9cff, dept:"manager",   home:[3.5,0,3.5] },
   marketing:  { name:"Maya",  role:"Marketing",                color:0xff5fa2, dept:"marketing", home:[0,0,5] },
   finance:    { name:"Felix", role:"Finances",                 color:0xf5b942, dept:"finance",   home:[0,0,5] },
-  backtester: { name:"Bea",   role:"Strategy research & TradingView backtests", color:0x41c7ff, dept:"trading", home:[-4.5,0,6.5] },
-  trader:     { name:"Tess",  role:"Day trading",              color:0x3ddc97, dept:"trading",   home:[4.5,0,6.5] },
+  backtester: { name:"Bea",   role:"Backtesting Lab", color:0x41c7ff, dept:"trading", home:[-4.5,0,6.5] },
+  trader:     { name:"Tess",  role:"Trading Floor",              color:0x3ddc97, dept:"trading",   home:[4.5,0,6.5] },
 };
 const hex = c => "#" + c.toString(16).padStart(6, "0");
 
@@ -230,7 +230,7 @@ building("finance", (g, c) => {
   return 8.5;
 });
 
-// Trading Department: Bea's backtesting lab (dome) + Tess's trading floor, joined by a skybridge
+// Day Trading Department: Bea's Backtesting Lab (dome) + Tess's trading floor, joined by a skybridge
 building("trading", (g) => {
   const floorWing = new THREE.Group(); floorWing.position.x = 3.6; g.add(floorWing);
   ((g, c) => {
@@ -282,6 +282,8 @@ building("trading", (g) => {
   const dish = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 12), glow(c, 3)); dish.position.y = 7.1; g.add(dish);
   animators.push(t => { holo.rotation.y = t * 0.6; });
   })(labWing, TEAM.backtester.color);
+  addLabel(floorWing, "Trading Floor", 6.9, TEAM.trader.color);
+  addLabel(labWing, "Backtesting Lab", 5.2, TEAM.backtester.color);
   const bridge = box(3.2, 0.5, 1.4, mat(0x3a4a85, { metalness:0.5 })); bridge.position.set(-0.6, 3.2, 0); g.add(bridge);
   const rail = box(3.2, 0.08, 0.08, glow(0xffffff, 1.5)); rail.position.set(-0.6, 3.5, 0.72); g.add(rail);
   // signal pulses: approved strategies travel from the lab to the trading floor

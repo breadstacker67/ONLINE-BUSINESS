@@ -15,7 +15,7 @@ class TraderAgent(Agent):
     live-trading lock is deliberately opened (see broker.py)."""
     id = "trader"
     name = "Tess"
-    role = "Trading Department: day trading"
+    role = "Day trading bot"
 
     def __init__(self, world, llm, broker=None):
         super().__init__(world, llm)

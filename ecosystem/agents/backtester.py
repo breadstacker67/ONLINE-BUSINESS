@@ -13,7 +13,7 @@ class BacktestAgent(Agent):
     and exports the winners as Pine Script for TradingView."""
     id = "backtester"
     name = "Bea"
-    role = "Trading Department: strategy research & backtests"
+    role = "Backtesting Lab"
 
     def run(self, settings: dict) -> dict:
         out = config.RUNTIME / "backtests"

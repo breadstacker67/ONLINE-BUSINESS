@@ -652,9 +652,12 @@ function deptPipeline(id) {
     const n = (A.marketing?.plans || []).length;
     return [P("YouTube", `${n * 3} scripts`, "#ff4f4f"), P("Shorts / TikTok", `${n * 3} drafts`, "#25f4ee"), P("Instagram", `${n * 3} drafts`, "#ff4fa3"), P("X", "drafts", "#9aa4ff")]; }
   if (id === "finance") return Object.entries(A.finance?.by_category || {}).slice(0, 4).map(([k, v], i) => P(k, money(v), ["#f5b942", "#ff5fa2", "#41c7ff", "#a78bfa"][i]));
+  const fut = (A.backtester?.futures || []).flatMap(f => [
+    P(`${f.setup} · ${f.symbol} · ${f.trades} trades${/synthetic/.test(f.data || "") ? " · DEMO DATA" : ""}`, `${f.win_rate}% · ${money(Math.round(f.net))}`, f.net >= 0 ? "#3ddc97" : "#ff5d6c"),
+    P(`Topstep check · ${f.days} days`, String(f.topstep?.status || "–").toUpperCase(), f.topstep?.status === "passed" ? "#3ddc97" : f.topstep?.status === "failed" ? "#ff5d6c" : "#f5b942")]);
   const tsx = (A.backtester?.topstepx?.accounts || []).map(x => P(`TopstepX · ${x.name}`, money(x.balance), "#ff8a3c"));
   const tsxTests = (A.backtester?.results || []).filter(x => x.venue === "TopstepX").map(x => P(`${x.symbol} · ${x.best.strategy}`, `OOS ${x.out_of_sample_pct >= 0 ? "+" : ""}${x.out_of_sample_pct}%`, x.out_of_sample_pct >= 0 ? "#3ddc97" : "#ff5d6c"));
-  return [...tsx, ...tsxTests, ...(A.trader?.signals || []).map(sg => P(`${sg.symbol} · ${sg.strategy}`, sg.signal.toUpperCase(), sg.signal === "long" ? "#3ddc97" : sg.signal === "short" ? "#ff5d6c" : "#8f89b8"))];
+  return [...fut, ...tsx, ...tsxTests, ...(A.trader?.signals || []).map(sg => P(`${sg.symbol} · ${sg.strategy}`, sg.signal.toUpperCase(), sg.signal === "long" ? "#3ddc97" : sg.signal === "short" ? "#ff5d6c" : "#8f89b8"))];
 }
 
 function renderOffice() {
@@ -693,7 +696,7 @@ function renderOffice() {
       </div></div>
       <div>
         <div class="o-stats">${deptStats(id).map((s, i) => `<div class="o-card o-stat"><div class="o-mono">${esc(s.k)}</div><div class="v">${esc(s.v)}</div><div class="d">${esc(s.d)}</div>${spark(s.c, i + 1)}</div>`).join("")}</div>
-        <div class="o-mono">${id === "trading" ? "TopstepX · backtests · signals" : id === "finance" ? "Spending by category" : id === "manager" ? "Departments" : "Content pipeline"}</div>
+        <div class="o-mono">${id === "trading" ? "Futures lab · TopstepX · backtests · signals" : id === "finance" ? "Spending by category" : id === "manager" ? "Departments" : "Content pipeline"}</div>
         <div class="o-pipe">${pipe.length ? pipe.map(p => `<div class="o-pc" style="--c:${p.c}"><div class="k">${esc(p.k)}</div><div class="n">${esc(p.n)}</div></div>`).join("") : '<div class="o-note">Nothing yet. Run <code>python run.py cycle</code>.</div>'}</div>
         <div class="o-floor">${onFloor.map(a => deskHTML(a, !workers.length)).join("")}${empties.map(e => deskHTML(e, false)).join("")}</div>
       </div>

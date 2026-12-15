@@ -157,6 +157,27 @@ python run.py backtest --source yahoo:SPY
 python run.py backtest --source "BINANCE_BTCUSDT, 1D.csv"   # TradingView "Export chart data" file
 ```
 
+### Futures lab: ICT Silver Bullet on MNQ (TradingView)
+
+The Backtesting Lab tests the ICT Silver Bullet on MNQ with your Topstep rules: $2 a point, commissions, a bracket
+(stop + target) on every trade, stop after the first win of the day, flat by 3:55 PM ET, and a Topstep-style
+account check (trailing max loss limit, profit target, consistency). Research only: nothing is ever traded.
+
+**In TradingView (most history):** open `pine/silver_bullet_mnq.pine`, paste it into the Pine Editor, *Add to chart*
+on an **MNQ1! 5-minute** chart, then open the **Strategy Tester**. The table on the chart shows trades, win rate,
+net, drawdown and the Topstep pass/fail. Every rule is an input you can change in the strategy settings.
+
+**In Python (same rules, plus every trade in a CSV):** in TradingView use *Export chart data…* on that MNQ1! 5-minute
+chart and save the CSV in `inputs/tradingview/`, then:
+
+```bash
+python run.py lab                                # newest export in inputs/tradingview/
+python run.py lab --source demo-intraday:MNQ     # fake data, just to see it work
+python run.py lab --source yahoo:MNQ=F:5m        # free Yahoo data, last ~60 days
+```
+
+Rules and the account size live in `data/settings.json` → `futures_lab`. Results show in the Day Trading office.
+
 Pine files land in `data/runtime/backtests/pine/`. Open TradingView → Pine Editor → paste → *Add to chart* → *Strategy Tester*.
 
 A strategy is approved for trading only if it made money on the last 30% of the data it was

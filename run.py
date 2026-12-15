@@ -7,6 +7,7 @@
   python run.py loop --minutes 15             keep cycling (trading hours etc.)
   python run.py topstepx         check the read-only TopstepX connection
   python run.py backtest --source topstepx:MNQ:5m   backtest on TopstepX futures data
+  python run.py lab              ICT Silver Bullet on MNQ from your newest TradingView export (+ Topstep check)
   python run.py max              chat with Max at Headquarters (or: python run.py max "add a Thumbnail agent to marketing")
 """
 from __future__ import annotations
@@ -68,6 +69,30 @@ def cmd_backtest(args) -> None:
               f"{r.win_rate:>8.1f}{r.profit_factor:>7.2f}{r.max_drawdown_pct:>9.1f}{r.sharpe:>8.2f}")
     best = next(s for s in default_lineup() if s.name == results[0].strategy)
     print(f"\nPine Script for the top strategy (paste into TradingView > Pine Editor):\n\n{best.pine()}")
+
+
+def cmd_lab(args) -> None:
+    from ecosystem.backtest import lab
+    cfg = load_settings().get("futures_lab", {})
+    try:
+        rows = lab.run_lab(cfg, source=args.source, setups=[args.setup] if args.setup else None,
+                           out=config.RUNTIME / "backtests" / "futures")
+    except FileNotFoundError as exc:
+        sys.exit(f"{exc}\nOr try it on fake data first: python run.py lab --source demo-intraday:MNQ")
+    for r in rows:
+        ts = r["topstep"]
+        print(f"\n{r['setup']} on {r['data']}  ({r['days']} days, {r['first_day']} to {r['last_day']})")
+        print(f"  trades {r['trades']}  win rate {r['win_rate']}%  avg R {r['avg_r']}  net ${r['net']:,.2f}  "
+              f"expectancy ${r['expectancy']:,.2f}/trade  PF {r['profit_factor']}  max DD ${r['max_drawdown']:,.2f}")
+        o = r["out_of_sample"]
+        print(f"  out-of-sample (last 30% of days): trades {o['trades']}  win rate {o['win_rate']}%  net ${o['net']:,.2f}")
+        print(f"  Topstep check: {ts['status'].upper()}" + (f" on {ts['day']} (day {ts['days']})" if ts.get("day") else "")
+              + (f" · {ts['reason']}" if ts.get("reason") else ""))
+        if r.get("trades_csv"):
+            print(f"  every trade: {r['trades_csv']}")
+        if r.get("pine"):
+            print(f"  same rules for TradingView's Strategy Tester: {r['pine']}")
+    print("\nResearch only. Nothing was traded.")
 
 
 def cmd_topstepx(args) -> None:
@@ -175,6 +200,9 @@ def main() -> None:
     tx = sub.add_parser("topstepx", help="check the TopstepX connection (read-only)")
     tx.add_argument("--symbol", default="MNQ")
     tx.add_argument("--timeframe", default="5m")
+    lb = sub.add_parser("lab", help="futures backtests (ICT Silver Bullet) on TradingView exports")
+    lb.add_argument("--source", help="CSV path, 'tradingview' (newest in inputs/tradingview/), yahoo:MNQ=F:5m, demo-intraday:MNQ")
+    lb.add_argument("--setup", help="silver_bullet")
     mx = sub.add_parser("max", help="chat with Max at Headquarters")
     mx.add_argument("message", nargs="*")
     lp = sub.add_parser("loop")
@@ -189,6 +217,8 @@ def main() -> None:
             cmd_backtest(args)
         elif args.cmd == "topstepx":
             cmd_topstepx(args)
+        elif args.cmd == "lab":
+            cmd_lab(args)
         elif args.cmd == "max":
             cmd_max(args)
         elif args.cmd == "serve":

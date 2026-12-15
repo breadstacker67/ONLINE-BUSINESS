@@ -130,7 +130,10 @@ class Scout(Worker):
     needs = ("maya",)
 
     def prompt(self, client, work):
-        return (f"Maya's plan:\n{work['maya']}\n\nAnalyst:\n{work.get('analyst') or '(none)'}\n\n"
+        research = firm.CLIENTS / client["slug"] / "research.md"
+        notes = research.read_text()[:12000] if research.exists() else ""
+        return ((f"Trend research already gathered:\n{notes}\n\n" if notes else "") +
+                f"Maya's plan:\n{work['maya']}\n\nAnalyst:\n{work.get('analyst') or '(none)'}\n\n"
                 "Give a ranked list of 7 content ideas. For each: title, hook angle, best platform(s), format, "
                 "why it will work now, effort S/M/L. Put the top 3 under 'Hand to Writer' at the top. "
                 "(You can't browse in this mode: base trends on the brief and say so.)"

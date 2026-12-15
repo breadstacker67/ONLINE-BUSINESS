@@ -1,0 +1,34 @@
+{
+  "permissions": {
+    "allow": [
+      "Read",
+      "Write",
+      "Edit",
+      "Glob",
+      "Grep",
+      "WebSearch",
+      "WebFetch",
+      "Bash(ffmpeg:*)",
+      "Bash(ffprobe:*)",
+      "Bash(rsvg-convert:*)",
+      "Bash(magick:*)",
+      "Bash(python3:*)",
+      "Bash(ls:*)",
+      "Bash(mkdir:*)"
+    ],
+    "deny": [
+      "Bash(curl:*)",
+      "Bash(wget:*)",
+      "Bash(ssh:*)",
+      "Bash(scp:*)",
+      "Bash(rsync:*)",
+      "Bash(nc:*)",
+      "Bash(gh:*)",
+      "Bash(git push:*)",
+      "Bash(open:*)",
+      "Bash(osascript:*)",
+      "Bash(mail:*)",
+      "Bash(sendmail:*)"
+    ]
+  }
+}

@@ -4,3 +4,15 @@ __pycache__/
 .pytest_cache/
 web/state.json
 data/runtime/
+# live state written by the agents every cycle (schemas in state/README.md)
+state/tasks.json
+state/log.jsonl
+state/approvals.json
+state/brief.md
+outputs/
+inputs/**/*
+!inputs/*/
+!inputs/**/README.md
+!inputs/**/sample-*
+!inputs/*/*/
+state/cron.log

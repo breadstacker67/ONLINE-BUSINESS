@@ -16,3 +16,4 @@ inputs/**/*
 !inputs/**/sample-*
 !inputs/*/*/
 state/cron.log
+state/max_chat.json

@@ -119,7 +119,7 @@ if strategy.position_size != 0
 
 tradesToday = strategy.closedtrades - closedAtDayStart + strategy.opentrades
 lossHit     = dailyLoss > 0 and strategy.netprofit - netAtDayStart <= -dailyLoss
-canTrade    = strategy.position_size == 0 and not pending and tradesToday < maxTrades and not (stopAfterWin and wonToday) and not lossHit and not flatNow
+canTrade    = strategy.position_size == 0 and not pending and tradesToday < maxTrades and not (stopAfterWin and wonToday) and not lossHit and not flatNow and not session.islastbar
 
 if canTrade and bearFvg
     entry = high
@@ -146,6 +146,9 @@ if inSb[1] and not inSb
 
 if flatNow and strategy.position_size != 0
     strategy.close_all(comment = "Flat by close")
+// early closes (half-days, holidays): flatten on the session's last bar, at that bar's close
+if (session.islastbar or session.islastbar_regular) and strategy.position_size != 0
+    strategy.close_all(comment = "Flat: session ends early", immediately = true)
 
 // ── Drawing
 plot(refHigh, "Reference high", color.new(color.aqua, 0), 1, plot.style_linebr)

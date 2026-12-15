@@ -13,7 +13,35 @@ Backtesting Lab, and approved strategies cross the skybridge to Tess on the trad
 | **Bea** | Day Trading Department (Backtesting Lab) | Runs 7 TradingView-style strategies on every watchlist symbol, checks them out-of-sample, approves only the ones that hold up, and exports each winner as Pine Script v6. |
 | **Tess** | Day Trading Department (Trading Floor) | Day trading bot. Trades only Bea's approved strategies, sizes every position by your risk rules. Simulated money by default. |
 
+| **AI Studio** | YouTube studio | 8 agents with desks ready: Analyst, Community, Publisher, Designer, Scout, Writer, Clipper, Editor. They wait for tasks; their real work comes in the next phase. |
+
 ![3D world](docs/world.png)
+
+## Inside each building
+
+Click any building (or its name in the left menu) to step inside its office: every agent in that
+department at a desk with what it's working on, stats for the department, a **Needs your OK**
+approval queue with Approve / Hold buttons, and a live activity feed. Press Esc or *Back to island* to leave.
+
+![Office view](docs/office-studio.png)
+
+### Add an agent to a department
+
+Open `data/org.json` and add an entry to that department's `workers` list:
+
+```json
+{ "id": "researcher", "name": "Riley", "role": "Research", "task": "Waiting for a task",
+  "color": "#7cf0c8", "look": { "hair": "#2a1b12", "acc": "glasses", "screen": "bars" } }
+```
+
+`acc` can be `glasses`, `headset`, `cap`, `visor` or `none`; `screen` can be `chart`, `bars`, `chat`,
+`coins`, `brief` or `lines`. Reload the page and the agent gets a desk and a robot on the island.
+
+### Approvals
+
+Agents never post, send, spend or trade real money on their own. They file the request in
+`data/runtime/approvals.json`, it shows up under **Needs your OK**, and your Approve / Hold choice is saved there.
+The buttons need the site to be running through `python run.py serve`.
 
 ## Quick start
 

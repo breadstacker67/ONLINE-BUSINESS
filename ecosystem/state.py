@@ -21,6 +21,8 @@ class World:
         print(f"[{agent_id}] {text}")
 
     def save(self) -> None:
+        from . import approvals
+        self.data["approvals"] = approvals.load()
         self.data["updated"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         config.WEB.mkdir(exist_ok=True)
         (config.WEB / "state.json").write_text(json.dumps(self.data, indent=2, default=str))

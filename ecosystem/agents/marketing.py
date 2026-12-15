@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from datetime import date
 
-from .. import config
+from .. import approvals, config
 from .base import Agent
 
 SYSTEM = ("You are the marketing director of a small AI-run marketing firm. "
@@ -28,7 +28,12 @@ class MarketingAgent(Agent):
                 "and then 3 ready-to-post captions. Keep it under 350 words."))
             path = out_dir / f"{date.today()}-{client['name'].replace(' ', '_')}.md"
             path.write_text(f"# {client['name']} — week of {date.today()}\n\n{plan}\n")
-            plans.append({"client": client["name"], "file": str(path.relative_to(config.ROOT))})
+            rel = str(path.relative_to(config.ROOT))
+            plans.append({"client": client["name"], "file": rel})
+            approvals.request(f"marketing:{rel}", self.id,
+                              what=f"Publish this week's content for {client['name']}",
+                              why="Maya drafted a 7-day calendar and 3 captions",
+                              action=f"Post the captions in {rel} on {', '.join(client['channels'])}")
         self.log(f"Drafted {len(plans)} content plan(s). Drafts only, nothing posted.")
         self.report(status="drafts ready", clients=len(clients), plans=plans)
         return {"plans": plans}

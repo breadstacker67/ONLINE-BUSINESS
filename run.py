@@ -9,12 +9,12 @@
 from __future__ import annotations
 
 import argparse
-import functools
 import http.server
 import json
 import sys
 import time
 
+from ecosystem import approvals
 from ecosystem import broker as brokers
 from ecosystem import config
 from ecosystem.agents.backtester import BacktestAgent
@@ -67,8 +67,40 @@ def cmd_backtest(args) -> None:
     print(f"\nPine Script for the top strategy (paste into TradingView > Pine Editor):\n\n{best.pine()}")
 
 
+class Handler(http.server.SimpleHTTPRequestHandler):
+    """Serves web/ plus a tiny API: GET /api/org, GET/POST /api/approvals."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, directory=str(config.WEB), **kw)
+
+    def _json(self, payload, status=200):
+        body = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path.startswith("/api/org"):
+            return self._json(json.loads((config.DATA / "org.json").read_text()))
+        if self.path.startswith("/api/approvals"):
+            return self._json(approvals.load())
+        return super().do_GET()
+
+    def do_POST(self):
+        if not self.path.startswith("/api/approvals"):
+            return self._json({"error": "not found"}, 404)
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            item = approvals.decide(body["id"], body["decision"])
+        except (KeyError, ValueError, json.JSONDecodeError) as exc:
+            return self._json({"error": str(exc)}, 400)
+        return self._json(item)
+
+
 def cmd_serve(args) -> None:
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(config.WEB))
+    handler = Handler
     print(f"3D world at http://localhost:{args.port}  (Ctrl+C to stop)")
     http.server.ThreadingHTTPServer(("127.0.0.1", args.port), handler).serve_forever()
 

@@ -21,6 +21,7 @@ import argparse
 import http.server
 import json
 import sys
+import threading
 import time
 
 from ecosystem import approvals
@@ -247,6 +248,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path.startswith("/api/propfarm"):
             from ecosystem import propfarm
             return self._json(propfarm.load())
+        if self.path.startswith("/api/papertrade"):
+            from ecosystem import papertrade
+            return self._json(papertrade.summary())
         if self.path.startswith("/api/tasks"):
             from ecosystem import firm
             brief = firm.STATE / "brief.md"
@@ -267,6 +271,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             except (KeyError, ValueError, TypeError, json.JSONDecodeError) as exc:
                 return self._json({"error": str(exc)}, 400)
             return self._json({"row": row, "summary": money.summary()})
+        if self.path.startswith("/api/papertrade"):
+            from ecosystem import papertrade
+            try:
+                action = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))["action"]
+            except (KeyError, ValueError, TypeError, json.JSONDecodeError) as exc:
+                return self._json({"error": str(exc)}, 400)
+            if action == "kill":   # flattening talks to TopstepX, so don't hold the page while it runs
+                threading.Thread(target=papertrade.kill, kwargs={"why": "dashboard button", "by": "dashboard"},
+                                 daemon=True).start()
+            elif action == "resume":
+                papertrade.resume(by="dashboard")
+            else:
+                return self._json({"error": "action must be kill or resume"}, 400)
+            time.sleep(0.2)
+            return self._json(papertrade.summary())
         if self.path.startswith("/api/max") or self.path.startswith("/api/chat"):
             from ecosystem import hq
             try:
@@ -353,6 +372,36 @@ def cmd_serve(args) -> None:
             tunnel.terminate()
 
 
+def cmd_papertrade(args) -> None:
+    from ecosystem import papertrade
+    if args.action == "run":
+        return papertrade.run_forever()
+    if args.action == "kill":
+        papertrade.kill(why="command line", by="terminal")
+    elif args.action == "resume":
+        papertrade.resume(by="terminal")
+    elif args.action == "check":
+        broker, why = papertrade.connect()
+        print(("PRACTICE mode: " if broker else "SHADOW mode (no orders): ") + why)
+        if broker:
+            print("Open positions:", broker.positions() or "none", " Open orders:", len(broker.open_orders()))
+        return
+    s = papertrade.summary()
+    st = s["status"]
+    print(f"Paper trader: {'running' if s['running'] else 'NOT running'}, {st.get('mode', '?')} mode"
+          + (f", account {st['account']['name']}" if st.get("account") else "")
+          + ("  ** KILL SWITCH ON **" if s["killed"] else ""))
+    if st.get("connection"):
+        print("  " + st["connection"])
+    for mode, t in s["totals"].items():
+        if t["trades"]:
+            print(f"  {mode}: {t['trades']} trades, {t['win_rate']}% win, net ${t['net']:,.2f}, max DD ${t['max_drawdown']:,.2f}")
+    for t in s["trades"][:15]:
+        pnl = "" if t.get("pnl") is None else f"{t['pnl']:+,.2f}"
+        print(f"  {t.get('entry_time') or t.get('signal_time') or '':<17} {t['mode']:<8} {t['symbol']} {t['session']:<6} "
+              f"{t['side']:<5} {t.get('status'):<9} {t.get('why') or '':<22} {pnl}")
+
+
 def cmd_propfarm(args) -> None:
     from ecosystem import propfarm
     farm = propfarm.load()
@@ -392,6 +441,8 @@ def main() -> None:
     lb = sub.add_parser("lab", help="futures backtests (ICT Silver Bullet) on TradingView exports")
     lb.add_argument("--source", help="CSV path, 'tradingview' (newest in inputs/tradingview/), yahoo:MNQ=F:5m, demo-intraday:MNQ")
     lb.add_argument("--setup", help="silver_bullet")
+    pt = sub.add_parser("papertrade", help="Silver Bullet paper trader on a TopstepX PRACTICE account")
+    pt.add_argument("action", nargs="?", choices=["status", "run", "check", "kill", "resume"], default="status")
     sub.add_parser("propfarm", help="your TopstepX evals and funded accounts (read-only)")
     mx = sub.add_parser("max", help="chat with Max at Headquarters")
     mx.add_argument("message", nargs="*")
@@ -416,6 +467,8 @@ def main() -> None:
             cmd_money(args)
         elif args.cmd == "lab":
             cmd_lab(args)
+        elif args.cmd == "papertrade":
+            cmd_papertrade(args)
         elif args.cmd == "propfarm":
             cmd_propfarm(args)
         elif args.cmd == "max":

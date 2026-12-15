@@ -301,7 +301,20 @@ def trading_status() -> dict:
             "backtests": [{k: r.get(k) for k in ("symbol", "venue", "out_of_sample_pct", "approved_for_trading")}
                           for r in bt.get("results", [])][:10],
             "futures_lab": [{k: r.get(k) for k in ("setup", "trades", "win_rate", "net", "topstep")} for r in bt.get("futures", [])],
-            "note": "Research and sim only. Nobody here places real trades."}
+            "paper_trader": _paper_trader(),
+            "note": "Research, sim and a TopstepX PRACTICE account only. Nobody here places real-money trades."}
+
+
+def _paper_trader() -> dict:
+    try:
+        from . import papertrade
+        s = papertrade.summary()
+        return {"running": s["running"], "mode": s["status"].get("mode"), "killed": bool(s["killed"]),
+                "connection": s["status"].get("connection"), "today": s["today"], "totals": s["totals"],
+                "last_trades": [{k: t.get(k) for k in ("entry_time", "mode", "symbol", "session", "side", "status", "why", "pnl")}
+                                for t in s["trades"][:5]]}
+    except Exception as exc:
+        return {"error": str(exc)}
 
 
 TOOLS = {

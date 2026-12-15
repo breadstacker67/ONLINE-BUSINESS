@@ -58,5 +58,53 @@
       "profit_target": 3000,
       "consistency_pct": 50
     }
+  },
+  "papertrade": {
+    "_help": "Silver Bullet paper trader (python run.py papertrade). Trades ONLY a TopstepX Practice account (name starts with PRAC); without TopstepX keys it runs in shadow mode on Yahoo data and sends nothing. mode: auto or shadow.",
+    "mode": "auto",
+    "symbols": [
+      "MNQ",
+      "MES"
+    ],
+    "contracts": 1,
+    "sessions": {
+      "london": {
+        "label": "London 3-4 AM ET",
+        "window": [
+          "03:00",
+          "04:00"
+        ],
+        "ref": [
+          "02:30",
+          "03:00"
+        ]
+      },
+      "ny": {
+        "label": "NY AM 10-11 ET",
+        "window": [
+          "10:00",
+          "11:00"
+        ],
+        "ref": [
+          "09:30",
+          "10:00"
+        ]
+      }
+    },
+    "setup": {
+      "rr": 2.0,
+      "stop_buffer_ticks": 2,
+      "min_gap_ticks": 1,
+      "bias": true,
+      "entry_cutoff_min": 45,
+      "skip_quiet_pct": 25
+    },
+    "rules": {
+      "max_trades_per_session": 2,
+      "stop_after_first_win": true,
+      "flat_by": "15:55",
+      "max_daily_loss": 300
+    },
+    "poll_seconds": 15
   }
 }

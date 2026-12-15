@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b0820">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>AI Ecosystem</title>
 <style>
   :root { --bg:#070b16; --panel:rgba(12,18,34,.86); --line:rgba(140,170,255,.18); --text:#e6ecff; --muted:#8a96b8; }
@@ -63,7 +65,33 @@
   #chatbar form button:disabled { opacity:.45; cursor:wait; }
   #chatbar .hint { font-size:11px; color:#8f8b84; padding:0 16px 12px; }
   .desk[data-chat] { cursor:pointer; }
-  @media (max-width:700px) { #chatbar .pane { width:calc(100vw - var(--side)); } }
+  /* ---------- phone ---------- */
+  @media (max-width:700px) {
+    :root { --side:0px; --bar:62px; }
+    #title { top:calc(10px + env(safe-area-inset-top)); left:10px !important; right:10px; padding:8px 12px; }
+    #title h1 { font-size:14px; }
+    #feed, .bubble { display:none !important; }
+    #money { top:calc(62px + env(safe-area-inset-top)) !important; left:10px !important; right:10px !important; width:auto !important; padding:10px 12px !important; }
+    #money .mh { flex-wrap:wrap; }
+    #money:not(.expanded) table, #money:not(.expanded) .sim, #money:not(.expanded) form, #money:not(.expanded) .msg { display:none !important; }
+    #money .mh b::after { content:" ▾"; color:var(--muted); }
+    #money.expanded .mh b::after { content:" ▴"; }
+    #money .big strong { font-size:15px; }
+    body.panel-open #money { display:none; }
+    #panel { left:10px !important; right:10px; width:auto !important; top:auto !important; bottom:calc(var(--bar) + 10px + env(safe-area-inset-bottom)) !important; max-height:55% !important; }
+    #chatbar { top:auto; right:0; bottom:0; flex-direction:column-reverse; }
+    #chatbar .rail { width:100%; height:calc(var(--bar) + env(safe-area-inset-bottom)); flex-direction:row; justify-content:space-around;
+      padding:6px 8px env(safe-area-inset-bottom); border-right:0; border-top:1px solid #3a3836; box-sizing:border-box; }
+    #chatbar .rail .logo { display:none; }
+    #chatbar .who::after { display:none; }
+    #chatbar .pane { width:100vw; height:calc(100dvh - var(--bar) - env(safe-area-inset-bottom)); border-right:0; box-shadow:none; }
+    #chatbar textarea { font-size:16px; }   /* stops iOS zooming in */
+    #office { padding:12px 10px calc(var(--bar) + 16px + env(safe-area-inset-bottom)) 10px !important; }
+    .o-head { flex-wrap:wrap; gap:8px; } .o-head h2 { font-size:20px; }
+    .o-floor { grid-template-columns:repeat(2,minmax(0,1fr)) !important; gap:8px; }
+    .o-stats { grid-template-columns:repeat(2,minmax(0,1fr)) !important; }
+    .o-pipe { grid-template-columns:1fr 1fr !important; }
+  }
   #money { top:16px; right:16px; width:330px; padding:12px 14px; }
   #money .mh { display:flex; align-items:center; gap:6px; margin-bottom:8px; }
   #money .mh b { font-size:13px; letter-spacing:.04em; flex:1; white-space:nowrap; }
@@ -567,6 +595,7 @@ function renderMoney() {
   if (keep) for (const [k, v] of Object.entries(keep)) { const i = el.querySelector(`form [name="${k}"]`); if (i) { if (i.type === "checkbox") i.checked = v; else i.value = v; } }
 }
 document.getElementById("money").addEventListener("click", e => {
+  if (e.target.closest(".mh b")) document.getElementById("money").classList.toggle("expanded");
   const tab = e.target.closest("button[data-p]");
   if (tab) { moneyPeriod = tab.dataset.p; renderMoney(); }
   if (e.target.id === "money-add") { moneyFormOpen = !moneyFormOpen; moneyMsg = ""; renderMoney(); }

@@ -3,6 +3,7 @@
 
   python run.py cycle            run every agent once, update the 3D world, send the morning plan
   python run.py serve            open the 3D world at http://localhost:8000
+  python run.py serve --lan      also open it to your phone on the same Wi-Fi (PIN from DASHBOARD_PIN in .env)
   python run.py backtest --source yahoo:SPY   backtest every strategy on one market
   python run.py loop --minutes 15             keep cycling (trading hours etc.)
   python run.py topstepx         check the read-only TopstepX connection
@@ -141,8 +142,79 @@ def cmd_topstepx(args) -> None:
 class Handler(http.server.SimpleHTTPRequestHandler):
     """Serves web/ plus a tiny API: GET /api/org, GET /api/tasks, GET/POST /api/approvals, GET/POST /api/max."""
 
+    auth = None  # set by `serve --lan`: then other devices need the PIN for everything
+
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=str(config.WEB), **kw)
+
+    def _cookie(self) -> str | None:
+        from http.cookies import CookieError, SimpleCookie
+        from ecosystem import lan
+        try:
+            c = SimpleCookie(self.headers.get("Cookie", ""))
+        except CookieError:
+            return None
+        return c[lan.COOKIE].value if lan.COOKIE in c else None
+
+    def _send_html(self, html: str, status=200, headers=()):
+        body = html.encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        for k, v in headers:
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _redirect(self, where: str, headers=()):
+        self.send_response(303)
+        self.send_header("Location", where)
+        self.send_header("Content-Length", "0")
+        for k, v in headers:
+            self.send_header(k, v)
+        self.end_headers()
+
+    def _gate(self) -> bool:
+        """True if the request may go on. Handles /login and /logout itself."""
+        if self.auth is None:
+            return True
+        from ecosystem import lan
+        ip = self.client_address[0]
+        path = self.path.split("?")[0]
+        if path == "/login":
+            if self.command == "POST":
+                from urllib.parse import parse_qs
+                length = min(int(self.headers.get("Content-Length", 0) or 0), 1000)
+                pin = parse_qs(self.rfile.read(length).decode(errors="ignore")).get("pin", [""])[0]
+                wait = self.auth.locked(ip)
+                token = None if wait else self.auth.login(ip, pin)
+                if token:
+                    cookie = (f"{lan.COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/; "
+                              f"Max-Age={lan.SESSION_DAYS * 86400}")
+                    self._redirect("/", [("Set-Cookie", cookie)])
+                else:
+                    wait = self.auth.locked(ip)
+                    msg = f"Too many tries. Wait {wait // 60 + 1} min." if wait else "Wrong PIN."
+                    self._send_html(lan.LOGIN_PAGE.replace("{error}", msg), 401)
+            else:
+                self._send_html(lan.LOGIN_PAGE.replace("{error}", ""))
+            return False
+        if path == "/logout":
+            self.auth.logout(self._cookie())
+            self._redirect("/login", [("Set-Cookie", f"{lan.COOKIE}=; Path=/; Max-Age=0")])
+            return False
+        if lan.is_local(ip) or self.auth.valid(self._cookie()):
+            return True
+        if path.startswith("/api/"):
+            self._json({"error": "sign in first"}, 401)
+        else:
+            self._redirect("/login")
+        return False
+
+    def do_HEAD(self):
+        if self._gate():
+            super().do_HEAD()
 
     def _json(self, payload, status=200):
         body = json.dumps(payload).encode()
@@ -153,6 +225,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if not self._gate():
+            return
         if self.path.startswith("/api/org"):
             return self._json(json.loads((config.DATA / "org.json").read_text()))
         if self.path.startswith("/api/approvals"):
@@ -180,6 +254,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
+        if not self._gate():
+            return
         if self.path.startswith("/api/money"):
             from ecosystem import money
             try:
@@ -235,8 +311,19 @@ def cmd_max(args, who: str = "max") -> None:
 
 def cmd_serve(args) -> None:
     handler = Handler
+    host = "127.0.0.1"
+    if args.lan:
+        from ecosystem import lan
+        try:
+            Handler.auth = lan.from_env()
+        except ValueError as exc:
+            sys.exit(f"Phone mode is off: {exc}\n  e.g. add a line DASHBOARD_PIN=482916 to .env (pick your own)")
+        host = "0.0.0.0"
+        print(f"Phone mode ON. On your phone (same Wi-Fi) open:  http://{lan.local_ip()}:{args.port}")
+        print("  It asks for your DASHBOARD_PIN once, then remembers this phone for 30 days.")
+        print("  Home Wi-Fi only: don't use phone mode on public Wi-Fi.")
     print(f"3D world at http://localhost:{args.port}  (Ctrl+C to stop)")
-    http.server.ThreadingHTTPServer(("127.0.0.1", args.port), handler).serve_forever()
+    http.server.ThreadingHTTPServer((host, args.port), handler).serve_forever()
 
 
 def cmd_propfarm(args) -> None:
@@ -261,6 +348,7 @@ def main() -> None:
     b.add_argument("--source", default="demo", help="CSV path, yahoo:SYMBOL, or demo")
     s = sub.add_parser("serve")
     s.add_argument("--port", type=int, default=8000)
+    s.add_argument("--lan", action="store_true", help="open it to your phone on the same Wi-Fi (needs DASHBOARD_PIN in .env)")
     tx = sub.add_parser("topstepx", help="check the TopstepX connection (read-only)")
     tx.add_argument("--symbol", default="MNQ")
     tx.add_argument("--timeframe", default="5m")

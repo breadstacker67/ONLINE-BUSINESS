@@ -16,6 +16,19 @@ Backtesting Lab, and approved strategies cross the skybridge to Tess on the trad
 
 ![3D world](docs/world.png)
 
+## Open it on your phone
+
+On your home Wi-Fi, the dashboard works on your phone too (island, offices, manager chats, money).
+
+1. Add a PIN to `.env` (at least 6 characters, pick your own): `DASHBOARD_PIN=482916`
+2. Start it in phone mode: `python run.py serve --lan`. It prints the address, like `http://192.168.1.23:8000`.
+3. Open that address on your phone (same Wi-Fi), type the PIN once. The phone stays signed in for 30 days.
+   Tip: Safari → Share → *Add to Home Screen* makes it open like an app.
+
+Every page and every action (chats, approvals, money) needs the PIN from other devices; 5 wrong tries locks that
+device out for 10 minutes. Your Mac itself never needs the PIN. It's plain HTTP on your own network, so use it on
+home Wi-Fi, not public Wi-Fi. Without `--lan` nothing changes: the site only listens on your Mac.
+
 ## Revenue and profit
 
 The top-right panel on the island shows **revenue, costs and profit** for today, this month and all time, split by

@@ -38,8 +38,8 @@ def _org_path():
     return config.DATA / "org.json"
 
 
-def _history_path():
-    return firm.STATE / "max_chat.json"
+def _history_path(manager: str = "max"):
+    return firm.STATE / ("max_chat.json" if manager == "max" else f"chat_{manager}.json")
 
 
 def load_org() -> dict:
@@ -276,6 +276,34 @@ def money_report() -> dict:
             "monthly_subscriptions": s["monthly_subscriptions"], "trading_practice": s["trading_practice"]}
 
 
+def run_lab(setup: str = "silver_bullet") -> dict:
+    """Backtest only (research): the futures lab on the newest TradingView export, else demo data."""
+    from .backtest import lab
+    cfg = json.loads((config.DATA / "settings.json").read_text()).get("futures_lab", {})
+    last_err = ""
+    for source in (cfg.get("source", "tradingview"), cfg.get("fallback_source", "demo-intraday:MNQ")):
+        try:
+            rows = lab.run_lab(cfg, source=source, setups=[setup], out=config.RUNTIME / "backtests" / "futures")
+            return {"ok": True, "results": [{k: r.get(k) for k in ("setup", "data", "days", "trades", "win_rate", "avg_r",
+                                                                     "net", "profit_factor", "max_drawdown", "topstep")}
+                                            for r in rows]}
+        except Exception as exc:  # no export yet etc.
+            last_err = str(exc)
+    return {"ok": False, "error": last_err}
+
+
+def trading_status() -> dict:
+    """What the Trading Floor and Backtesting Lab reported last cycle (sim/paper; read only)."""
+    state = config.WEB / "state.json"
+    agents = json.loads(state.read_text()).get("agents", {}) if state.exists() else {}
+    tr, bt = agents.get("trader", {}), agents.get("backtester", {})
+    return {"ok": True, "mode": tr.get("mode", "sim"), "account": tr.get("account"), "signals": tr.get("signals"),
+            "backtests": [{k: r.get(k) for k in ("symbol", "venue", "out_of_sample_pct", "approved_for_trading")}
+                          for r in bt.get("results", [])][:10],
+            "futures_lab": [{k: r.get(k) for k in ("setup", "trades", "win_rate", "net", "topstep")} for r in bt.get("futures", [])],
+            "note": "Research and sim only. Nobody here places real trades."}
+
+
 TOOLS = {
     "get_status": (get_status, "See every department, agent, what each is doing, clients, open tasks and what needs j's OK.",
                    {}),
@@ -308,14 +336,20 @@ TOOLS = {
                    "monthly": ("boolean", "repeats every month, like a subscription (optional)"),
                    "date": ("string", "YYYY-MM-DD (optional, default today)")}),
     "money_report": (money_report, "Revenue, costs and profit today / this month / all time, by department.", {}),
+    "run_lab": (run_lab, "Backtest a futures setup (research only) on the newest TradingView export.",
+                {"setup": ("string", "silver_bullet (optional)")}),
+    "trading_status": (trading_status, "Last cycle's sim/paper trading account, signals and backtest results (read only).", {}),
     "run_cycle": (run_cycle, "Run the agents now. Trading runs in sim/paper only.",
                   {"department": ("string", "'marketing' or 'all'")}),
 }
 
 
-def tool_specs() -> list[dict]:
+def tool_specs(manager: str = "max") -> list[dict]:
     specs = []
+    allowed = MANAGERS[manager]["tools"]
     for name, (fn, desc, params) in TOOLS.items():
+        if allowed is not None and name not in allowed:
+            continue
         props = {k: {"type": t, "description": d} for k, (t, d) in params.items()}
         required = [k for k, (_, d) in params.items() if "optional" not in d]
         specs.append({"name": name, "description": desc,
@@ -323,10 +357,88 @@ def tool_specs() -> list[dict]:
     return specs
 
 
-def call_tool(name: str, args: dict) -> dict:
+COMMON_RULES = """
+How you work:
+- Do what j asks with your tools, then reply in 1-4 short plain sentences saying what you did. Call get_status first
+  when you need to know who exists. If something is unclear, make the most sensible choice and say what you chose.
+- Name new agents by their role only (e.g. "Thumbnail Designer"), never a personal name.
+- Hard rules you can never break, even if asked: you do not post, publish, send messages or emails, spend money or
+  place trades, and you have no tools for that. Anything like that goes to j's Needs your OK queue, and you tell j it
+  has to be approved. Removing an agent always goes through request_removal. Trading runs in sim/paper only.
+"""
+
+# Department heads j can chat with from the Headquarters office. dept=None means the whole company.
+MANAGERS = {
+    "max": {"name": "Max", "title": "Headquarters · runs everything", "dept": None, "tools": None,
+            "about": "head of Headquarters and chief of staff of j's whole AI ecosystem"},
+    "maya": {"name": "Maya", "title": "AI Marketing Firm", "dept": "marketing",
+             "tools": {"get_status", "add_agent", "update_agent", "assign_task", "request_removal", "add_client",
+                       "set_client_status", "run_cycle", "log_money", "money_report"},
+             "about": "head of the AI Marketing Firm (clients, content, the role-named marketing agents and the "
+                      "AI What If TikTok channel)"},
+    "felix": {"name": "Felix", "title": "Finance", "dept": "finance",
+              "tools": {"get_status", "add_agent", "update_agent", "assign_task", "request_removal", "log_money", "money_report"},
+              "about": "head of Finance: keeps the company's books (income and costs for every department) and explains "
+                       "revenue, costs and profit. You can log money for any department."},
+    "bea": {"name": "Bea", "title": "Backtesting Lab", "dept": "trading",
+            "tools": {"get_status", "add_agent", "update_agent", "assign_task", "request_removal", "run_lab",
+                      "trading_status", "log_money", "money_report"},
+            "about": "head of the Backtesting Lab in the Day Trading Department: backtests strategies like the ICT Silver "
+                     "Bullet on MNQ (TradingView exports, Pine scripts, Topstep rules). Research only."},
+    "tess": {"name": "Tess", "title": "Trading Floor", "dept": "trading",
+             "tools": {"get_status", "add_agent", "update_agent", "assign_task", "request_removal", "trading_status",
+                       "log_money", "money_report"},
+             "about": "head of the Trading Floor in the Day Trading Department: watches the sim/paper account and the "
+                      "signals from Bea's approved strategies. You never place real trades."},
+}
+
+
+def manager_system(manager: str) -> str:
+    m = MANAGERS[manager]
+    if manager == "max":
+        return SYSTEM
+    return (f"You are {m['name']}, {m['about']}. You sit at Headquarters with the other managers (Max runs everything; "
+            f"Maya marketing, Felix finance, Bea the Backtesting Lab, Tess the Trading Floor). j talks to you about your "
+            f"department only: '{m['dept']}'. For anything outside it, tell j which manager to ask.\n" + COMMON_RULES)
+
+
+def _scope(manager: str, name: str, args: dict) -> str | None:
+    """Return an error if this manager may not do this; may also fill in their department."""
+    m = MANAGERS.get(manager)
+    if not m:
+        return f"unknown manager {manager}"
+    if m["tools"] is not None and name not in m["tools"]:
+        return f"{m['name']} can't do {name}; ask Max"
+    dept = m["dept"]
+    if dept is None:
+        return None
+    if name == "add_agent":
+        if args.get("department") and _dept(args["department"]) != dept:
+            return f"{m['name']} only hires into {dept}; ask Max"
+        args["department"] = dept
+    if name in ("update_agent", "assign_task", "request_removal"):
+        ref = args.get("agent", "")
+        if name == "assign_task" and ref.strip().lower() == manager:
+            return None
+        wdept, w = _find_worker(load_org(), ref)
+        if w and wdept != dept:
+            return f"{w['name']} works in {wdept}, not {dept}; ask Max"
+    if name == "run_cycle":
+        if dept != "marketing" or (args.get("department") and _dept(args["department"]) != "marketing"):
+            return f"{m['name']} can only run the marketing cycle"
+        args["department"] = "marketing"
+    if name == "log_money" and manager != "felix":
+        args["department"] = dept
+    return None
+
+
+def call_tool(name: str, args: dict, manager: str = "max") -> dict:
     if name not in TOOLS:
         return {"ok": False, "error": f"unknown tool {name}"}
     try:
+        err = _scope(manager, name, args)
+        if err:
+            return {"ok": False, "error": err}
         return TOOLS[name][0](**args)
     except (TypeError, ValueError, KeyError, FileNotFoundError) as exc:
         return {"ok": False, "error": str(exc)}
@@ -349,8 +461,8 @@ How you work:
 
 # ---------------------------------------------------------------- chat
 
-def history() -> list[dict]:
-    p = _history_path()
+def history(manager: str = "max") -> list[dict]:
+    p = _history_path(manager)
     if p.exists():
         try:
             return json.loads(p.read_text())
@@ -359,33 +471,36 @@ def history() -> list[dict]:
     return []
 
 
-def _save_history(items: list[dict]) -> None:
-    p = _history_path()
+def _save_history(items: list[dict], manager: str = "max") -> None:
+    p = _history_path(manager)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(items[-100:], indent=2))
 
 
-def chat(message: str, llm=None) -> dict:
+def chat(message: str, llm=None, manager: str = "max") -> dict:
     from .llm import LLM
+    manager = (manager or "max").strip().lower()
+    if manager not in MANAGERS:
+        raise ValueError(f"unknown manager '{manager}'. Choose from: {', '.join(MANAGERS)}")
     llm = llm or LLM()
     message = message.strip()
     applied = apply_approved()
-    past = history()
+    past = history(manager)
     actions: list[dict] = []
     if llm.online:
-        reply = _chat_claude(llm, message, past, actions)
+        reply = _chat_claude(llm, message, past, actions, manager)
     else:
-        reply = _chat_offline(message, actions)
+        reply = _chat_offline(message, actions, manager)
     if applied:
         reply = f"(Done since you approved: {'; '.join(applied)}.) " + reply
     past += [{"role": "j", "text": message, "ts": _now()},
-             {"role": "max", "text": reply, "ts": _now(), "actions": actions}]
-    _save_history(past)
-    firm.log("max", f"chat: {message[:80]}")
-    return {"reply": reply, "actions": actions, "online": llm.online}
+             {"role": manager, "text": reply, "ts": _now(), "actions": actions}]
+    _save_history(past, manager)
+    firm.log(manager, f"chat: {message[:80]}")
+    return {"reply": reply, "actions": actions, "online": llm.online, "manager": manager}
 
 
-def _chat_claude(llm, message: str, past: list[dict], actions: list[dict]) -> str:
+def _chat_claude(llm, message: str, past: list[dict], actions: list[dict], manager: str = "max") -> str:
     anthropic = llm._anthropic
     msgs = []
     for h in past[-20:]:
@@ -402,7 +517,7 @@ def _chat_claude(llm, message: str, past: list[dict], actions: list[dict]) -> st
     for _ in range(12):
         try:
             resp = llm.client.beta.messages.create(
-                model="claude-opus-5-5", max_tokens=16000, system=SYSTEM, tools=tool_specs(),
+                model="claude-opus-5-5", max_tokens=16000, system=manager_system(manager), tools=tool_specs(manager),
                 output_config={"effort": "medium"}, betas=["server-side-fallback-2026-07-01"], fallbacks="default",
                 messages=msgs)
         except anthropic.APIError as exc:
@@ -415,7 +530,7 @@ def _chat_claude(llm, message: str, past: list[dict], actions: list[dict]) -> st
             return "".join(b.text for b in resp.content if b.type == "text").strip() or "Done."
         results = []
         for u in uses:
-            out = call_tool(u.name, dict(u.input or {}))
+            out = call_tool(u.name, dict(u.input or {}), manager)
             actions.append({"tool": u.name, "input": u.input, "ok": out.get("ok", True)})
             results.append({"type": "tool_result", "tool_use_id": u.id, "content": json.dumps(out, default=str)[:8000]})
         msgs.append({"role": "user", "content": results})
@@ -429,12 +544,13 @@ HELP = ("I'm running without Claude right now, so I understand simple orders lik
         "\"how much profit\", \"run the marketing cycle\" or \"status\". Set up Claude credentials and I can take any instruction.")
 
 
-def _chat_offline(message: str, actions: list[dict]) -> str:
+def _chat_offline(message: str, actions: list[dict], manager: str = "max") -> str:
     m = message.strip().rstrip(".!")
     low = m.lower()
+    dept = MANAGERS[manager]["dept"]
 
     def act(tool, **args):
-        out = call_tool(tool, args)
+        out = call_tool(tool, args, manager)
         actions.append({"tool": tool, "input": args, "ok": out.get("ok", True)})
         return out
 
@@ -443,7 +559,7 @@ def _chat_offline(message: str, actions: list[dict]) -> str:
     if hit:
         rest = m[hit.start(3):].strip()
         monthly = bool(re.search(r"\b(monthly|per month|a month|/mo)\b", rest.lower())) or hit.group(1) == "subscription"
-        dept = "hq"
+        dept = dept or "hq"
         dm = re.search(r"\b(?:for|to|in)\s+(?:the\s+)?(marketing|trading|finance|hq|headquarters)\b", rest.lower())
         if dm:
             dept = dm.group(1)
@@ -462,7 +578,29 @@ def _chat_offline(message: str, actions: list[dict]) -> str:
         t, mth = s["totals"]["all_time"], s["totals"]["month"]
         return (f"This month: revenue ${mth['revenue']:,.2f}, costs ${mth['costs']:,.2f}, profit ${mth['profit']:,.2f}. "
                 f"All time profit ${t['profit']:,.2f}. Trading practice isn't counted (not real money).")
+    if manager in ("bea", "tess") and re.search(r"\b(backtest|lab|silver bullet|test the)\b", low):
+        if manager == "tess":
+            return "Backtests are Bea's job: ask her in her chat. I watch the sim account and signals."
+        out = act("run_lab")
+        if not out.get("ok"):
+            return f"Couldn't run the lab: {out['error']}"
+        r = out["results"][0]
+        return (f"{r['setup']} on {r['data']}: {r['trades']} trades, {r['win_rate']}% wins, net ${r['net']:,.2f}, "
+                f"PF {r['profit_factor']}, max drawdown ${r['max_drawdown']:,.2f}. Topstep check: {r['topstep']['status']}. Research only.")
+    if manager in ("bea", "tess") and re.search(r"\b(account|signals?|positions?|equity|trading)\b", low):
+        s = act("trading_status")
+        acct = s.get("account") or {}
+        fut = s.get("futures_lab") or []
+        return (f"{s['mode'].upper()} account equity ${acct.get('equity', 0):,.2f}, {len(acct.get('positions') or {})} open position(s), "
+                f"{len(s.get('signals') or [])} signal(s)." + (f" Latest {fut[0]['setup']}: {fut[0]['trades']} trades, net ${fut[0]['net']:,.2f}." if fut else "")
+                + " Sim only, nothing real is traded.")
     hit = re.match(r"(?:please\s+)?(?:add|hire|create)\s+(?:a|an|another)?\s*(.+?)\s+(?:agent\s+)?(?:to|in|into|for)\s+(?:the\s+)?(.+)$", low)
+    if not hit and dept:
+        hit2 = re.match(r"(?:please\s+)?(?:add|hire|create)\s+(?:a|an|another)?\s*(.+?)(?:\s+agent)?$", low)
+        if hit2 and not low.startswith(("add client", "add a client", "add new client")):
+            role = hit2.group(1).strip().title()
+            out = act("add_agent", department=dept, role=role, about=f"{role} for the team.")
+            return f"Hired {role} into {out['department']}." if out.get("ok") else f"Couldn't do that: {out['error']}"
     if hit and not low.startswith(("add client", "add a client", "add new client")):
         role = re.sub(r"\s*agent$", "", hit.group(1)).strip().title()
         out = act("add_agent", department=hit.group(2), role=role, about=f"{role} for the team. Max will refine this.")
@@ -487,12 +625,18 @@ def _chat_offline(message: str, actions: list[dict]) -> str:
         return ("That needs your OK first: it's in Needs your OK. I'll remove it once you approve."
                 if out.get("ok") else f"Couldn't do that: {out['error']}")
     if re.search(r"\brun\b.*\bcycle\b|\bstart\b.*\b(team|agents)\b", low):
-        dept = "marketing" if "market" in low else "all"
-        out = act("run_cycle", department=dept)
-        return f"Ran {out['ran']}. The dashboard is updated."
+        out = act("run_cycle", department="marketing" if ("market" in low or dept) else "all")
+        return f"Ran {out['ran']}. The dashboard is updated." if out.get("ok") else f"Couldn't do that: {out['error']}"
     if re.search(r"status|what.*(doing|up)|who.*work|report", low):
         s = act("get_status")
         parts = [f"{d}: {', '.join(w['name'] + ' (' + w['status'] + ')' for w in v['workers']) or 'heads only'}"
-                 for d, v in s["departments"].items()]
+                 for d, v in s["departments"].items() if not dept or d == dept]
         return "; ".join(parts) + f". {len(s['needs_your_ok'])} thing(s) need your OK."
+    if manager != "max":
+        mg = MANAGERS[manager]
+        return (f"I'm {mg['name']} ({mg['title']}), running without Claude right now, so I only follow simple orders like "
+                f"\"status\", \"hire a Researcher\", \"assign <agent>: <task>\", \"log cost 19 <thing> monthly\" or "
+                f"\"how much profit\"" + (", \"run the backtest\"" if manager == "bea" else "")
+                + (", \"run the cycle\", \"add client <name>\"" if manager == "maya" else "")
+                + ". Set up Claude credentials and I can take any instruction about my department.")
     return HELP

@@ -31,6 +31,39 @@
     font:12px/1.6 ui-monospace,monospace; }
   #feed div { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #feed b { font-weight:600; }
+  /* ---------- manager chats: Claude-style sidebar, reachable from every view ---------- */
+  :root { --side:64px; }
+  #title, #roster { left:calc(var(--side) + 12px) !important; }
+  #feed { left:calc(var(--side) + 12px) !important; }
+  #office { padding-left:calc(var(--side) + 14px) !important; }
+  #chatbar { position:fixed; top:0; left:0; bottom:0; z-index:40; display:flex; font-family:ui-sans-serif,system-ui,-apple-system,sans-serif; }
+  #chatbar .rail { width:var(--side); background:#1f1e1d; border-right:1px solid #3a3836; display:flex; flex-direction:column; align-items:center; gap:10px; padding:14px 0; }
+  #chatbar .rail .logo { color:#d97757; font:700 11px ui-monospace,monospace; letter-spacing:.08em; margin-bottom:6px; writing-mode:vertical-rl; transform:rotate(180deg); }
+  #chatbar .who { all:unset; cursor:pointer; width:42px; height:42px; border-radius:12px; display:grid; place-items:center; position:relative; transition:background .15s; }
+  #chatbar .who:hover, #chatbar .who.on { background:#34322f; }
+  #chatbar .who svg { width:34px; height:34px; }
+  #chatbar .who::after { content:attr(data-name); position:absolute; left:52px; background:#34322f; color:#f5f4ef; font-size:12px; padding:3px 8px; border-radius:6px; white-space:nowrap; opacity:0; pointer-events:none; transition:opacity .15s; }
+  #chatbar .who:hover::after { opacity:1; }
+  #chatbar .who .dot { position:absolute; right:3px; top:3px; width:8px; height:8px; border-radius:50%; background:var(--c); border:2px solid #1f1e1d; }
+  #chatbar .pane { width:380px; background:#262624; color:#f5f4ef; border-right:1px solid #3a3836; display:none; flex-direction:column; box-shadow:12px 0 40px rgba(0,0,0,.35); }
+  #chatbar.open .pane { display:flex; }
+  #chatbar .ph { display:flex; align-items:center; gap:10px; padding:14px 16px; border-bottom:1px solid #3a3836; }
+  #chatbar .ph svg { width:36px; height:36px; }
+  #chatbar .ph b { display:block; font-size:15px; } #chatbar .ph span { font-size:12px; color:#a8a49c; }
+  #chatbar .ph button { all:unset; cursor:pointer; margin-left:auto; color:#a8a49c; font-size:18px; padding:2px 6px; border-radius:6px; }
+  #chatbar .ph button:hover { background:#34322f; color:#f5f4ef; }
+  #chatbar .msgs { flex:1; overflow:auto; padding:16px; display:flex; flex-direction:column; gap:12px; }
+  #chatbar .msgs .j { align-self:flex-end; background:#34322f; border-radius:14px; padding:8px 12px; max-width:85%; font-size:14px; line-height:1.45; white-space:pre-wrap; }
+  #chatbar .msgs .a { align-self:flex-start; max-width:95%; font-size:14px; line-height:1.55; white-space:pre-wrap; }
+  #chatbar .msgs .a small { display:block; color:#8f8b84; font:11px ui-monospace,monospace; margin-top:4px; }
+  #chatbar .msgs .thinking { color:#a8a49c; font-style:italic; }
+  #chatbar form { margin:12px; border:1px solid #4a4744; background:#30302e; border-radius:16px; padding:10px 10px 8px 14px; display:flex; gap:8px; align-items:flex-end; }
+  #chatbar textarea { flex:1; resize:none; background:none; border:0; outline:none; color:#f5f4ef; font:14px/1.45 ui-sans-serif,system-ui,sans-serif; max-height:140px; min-height:22px; }
+  #chatbar form button { width:32px; height:32px; border-radius:10px; border:0; background:#d97757; color:#fff; font-size:16px; cursor:pointer; flex:none; }
+  #chatbar form button:disabled { opacity:.45; cursor:wait; }
+  #chatbar .hint { font-size:11px; color:#8f8b84; padding:0 16px 12px; }
+  .desk[data-chat] { cursor:pointer; }
+  @media (max-width:700px) { #chatbar .pane { width:calc(100vw - var(--side)); } }
   #money { top:16px; right:16px; width:330px; padding:12px 14px; }
   #money .mh { display:flex; align-items:center; gap:6px; margin-bottom:8px; }
   #money .mh b { font-size:13px; letter-spacing:.04em; flex:1; white-space:nowrap; }
@@ -151,6 +184,7 @@
 <div id="roster" class="hud"></div>
 <div id="panel" class="hud"></div>
 <div id="money" class="hud"></div>
+<div id="chatbar"><div class="rail" id="chat-rail"></div><div class="pane" id="chat-pane"></div></div>
 <div id="feed" class="hud"></div>
 <div id="office"></div>
 
@@ -169,10 +203,10 @@ const DEPTS = {
 };
 const TEAM = {
   manager:    { name:"Max",   role:"Manager / chief of staff", color:0x7c9cff, dept:"manager",   home:[3.5,0,3.5], look:{ hair:"#3b2a20", acc:"glasses", screen:"brief" } },
-  marketing:  { name:"Maya",  role:"Marketing",                color:0xff5fa2, dept:"marketing", home:[0,0,5],     look:{ hair:"#1d1530", acc:"headset", screen:"chat" } },
-  finance:    { name:"Felix", role:"Finances",                 color:0xf5b942, dept:"finance",   home:[0,0,5],     look:{ hair:"#8a4b22", acc:"cap", screen:"coins" } },
-  backtester: { name:"Bea",   role:"Backtesting Lab",          color:0x41c7ff, dept:"trading",   home:[-4.5,0,6.5], look:{ hair:"#2a1b12", acc:"glasses", screen:"bars" } },
-  trader:     { name:"Tess",  role:"Trading Floor",            color:0x3ddc97, dept:"trading",   home:[4.5,0,6.5], look:{ hair:"#111", acc:"visor", screen:"chart" } },
+  marketing:  { name:"Maya",  role:"Marketing",                color:0xff5fa2, dept:"marketing", hq:true, home:[-3.6,0,3.4],     look:{ hair:"#1d1530", acc:"headset", screen:"chat" } },
+  finance:    { name:"Felix", role:"Finances",                 color:0xf5b942, dept:"finance",   hq:true, home:[3.6,0,-3.4],     look:{ hair:"#8a4b22", acc:"cap", screen:"coins" } },
+  backtester: { name:"Bea",   role:"Backtesting Lab",          color:0x41c7ff, dept:"trading",   hq:true, home:[-3.6,0,-3.4], look:{ hair:"#2a1b12", acc:"glasses", screen:"bars" } },
+  trader:     { name:"Tess",  role:"Trading Floor",            color:0x3ddc97, dept:"trading",   hq:true, home:[0,0,-5], look:{ hair:"#111", acc:"visor", screen:"chart" } },
 };
 const hex = c => "#" + c.toString(16).padStart(6, "0");
 
@@ -427,7 +461,7 @@ function makeBot(id) {
   const bubble = new CSS2DObject(bEl); bubble.position.set(0, 3.9, 0); g.add(bubble);
   g.traverse(o => { if (o.isMesh) { o.userData.agent = id; clickable.push(o); } });
   island.add(g);
-  const home = new THREE.Vector3(...DEPTS[t.dept].pos).add(new THREE.Vector3(...t.home)).setY(0.25);
+  const home = new THREE.Vector3(...DEPTS[t.hq ? "manager" : t.dept].pos).add(new THREE.Vector3(...t.home)).setY(0.25);
   g.position.copy(home);
   bots[id] = { g, bEl, home, target: home.clone(), wait: Math.random()*3, phase: Math.random()*10 };
 }
@@ -454,7 +488,7 @@ function updateBots(dt, t) {
       b.g.children[0].position.y = 0.95 + Math.sin(t*2 + b.phase)*0.04;
       if (b.wait <= 0) {
         // wander near home, or (non-managers) walk a report over to HQ
-        if (id !== "manager" && !TEAM[id].worker && Math.random() < 0.35 && b.target.distanceTo(b.home) < 4) {
+        if (id !== "manager" && !TEAM[id].worker && !TEAM[id].hq && Math.random() < 0.35 && b.target.distanceTo(b.home) < 4) {
           const toHq = new THREE.Vector3(0, 0.25, 0).sub(b.home).normalize();
           b.target = new THREE.Vector3(0, 0.25, 0).addScaledVector(toHq.negate(), 4.2);
           b.wait = 2.5; say(id, "Report for Max 📄");
@@ -590,17 +624,7 @@ const VIEWS = {
 
 // ---------- office view: inside a building ----------
 let org = null, officeDept = null, firm = null;
-// chat with Max (Headquarters): POST api/max, history from GET api/max
-let maxChat = [], maxDraft = "", maxBusy = false;
-async function loadMax() { try { const r = await fetch("api/max", { cache:"no-store" }); if (r.ok) maxChat = (await r.json()).history || []; } catch {} }
-const maxCard = () => `<div class="o-card o-max"><div class="o-mono">Chat with Max · runs everything</div>
-  <div class="log" id="max-log">${maxChat.length ? maxChat.slice(-30).map(m => m.role === "j" ? `<div class="j">${esc(m.text)}</div>`
-    : `<div class="mx">${esc(m.text)}${(m.actions || []).length ? `<small>${m.actions.map(a => esc(a.tool) + (a.ok === false ? " ✕" : " ✓")).join(" · ")}</small>` : ""}</div>`).join("")
-    : '<div class="mx">Hi j. Tell me what to do: "add a Thumbnail Designer agent to marketing", "assign Scout: 10 space what-ifs", "run the marketing cycle", "status".</div>'}
-    ${maxBusy ? '<div class="mx">Working on it…</div>' : ""}</div>
-  <form id="max-form"><input id="max-in" placeholder="Tell Max what to do…" autocomplete="off" value="${esc(maxDraft)}" ${maxBusy ? "disabled" : ""}>
-  <button ${maxBusy ? "disabled" : ""}>Send</button></form>
-  <div class="o-note">Max can hire agents, assign tasks, add clients and run cycles. He never posts, spends or trades.</div></div>`;
+
 // live status from state/tasks.json (written by the Claude Code agents or the Python team)
 const firmKey = id => id === "marketing" ? "maya" : String(id).replace(/^mkt-/, "");
 const firmAgent = id => firm?.agents?.[firmKey(id)];
@@ -661,7 +685,7 @@ function screenSVG(kind, color) {
 function deskHTML(agent, isHead) {
   const color = agent.color, empty = !!agent.empty;
   const look = agent.look || {};
-  return `<div class="desk${isHead ? " head" : ""}${empty ? " empty" : ""}" style="--c:${color}" title="${esc(agent.about || "")}">
+  return `<div class="desk${isHead ? " head" : ""}${empty ? " empty" : ""}" style="--c:${color}" title="${esc(agent.about || "")}"${agent.chat ? ` data-chat="${agent.chat}"` : ""}>
     <div class="bub">${esc(agent.task || "")}</div>
     <svg viewBox="0 0 170 120">
       <rect x="18" y="20" width="32" height="56" rx="10" fill="#2b2363"/>
@@ -752,11 +776,10 @@ function farmCard() {
 
 function renderOffice() {
   const id = officeDept; if (!id) return;
-  const hadFocus = document.activeElement?.id === "max-in";
-  queueMicrotask(() => { const lg = document.getElementById("max-log"); if (lg) lg.scrollTop = lg.scrollHeight;
-    if (hadFocus || (id === "manager" && !maxBusy)) document.getElementById("max-in")?.focus(); });
   const d = DEPTS[id], el = document.getElementById("office");
-  const heads = d.members.map(m => ({ ...TEAM[m], id:m, color:hex(TEAM[m].color), task:firmAgent(m)?.activity || headTask(m), live:firmAgent(m)?.status }));
+  const heads = (id === "manager" ? Object.keys(CHAT_OF) : d.members).map(m => ({ ...TEAM[m], id:m, color:hex(TEAM[m].color),
+    task:firmAgent(m)?.activity || headTask(m), live:firmAgent(m)?.status, chat:CHAT_OF[m],
+    about:id === "manager" && m !== "manager" ? `${TEAM[m].role} manager · click to chat` : TEAM[m].about }));
   const workers = workersOf(id).map(w => ({ ...w, color:w.color || "#c8c2f0", look:w.look || { screen:"lines" },
     task:firmAgent(w.id)?.activity || (state.agents || {})[w.id]?.task || "Waiting for a task",
     live:firmAgent(w.id)?.status, output:(state.agents || {})[w.id]?.last_output }));
@@ -791,7 +814,6 @@ function renderOffice() {
         <div class="o-floor">${onFloor.map(a => deskHTML(a, !workers.length)).join("")}${empties.map(e => deskHTML(e, false)).join("")}</div>
       </div>
       <div class="o-right">
-        ${id === "manager" ? maxCard() : ""}
         ${id === "trading" ? farmCard() : ""}
         <div class="o-card"><div class="o-mono">Needs your OK <span class="o-badge">${pending.length}</span></div>
           ${appr.length ? appr.slice(0, 8).map(x => `<div class="o-appr"><div class="w"><b>${esc(x.what)}</b><span>${esc(x.why)}</span></div>
@@ -820,26 +842,74 @@ document.getElementById("office").addEventListener("click", async e => {
   } catch (err) { msg.textContent = "Couldn't save: start the site with python run.py serve so the buttons work."; msg.style.color = "#ff8fa3"; }
 });
 
-document.getElementById("office").addEventListener("input", e => { if (e.target.id === "max-in") maxDraft = e.target.value; });
-document.getElementById("office").addEventListener("submit", async e => {
-  if (e.target.id !== "max-form") return;
-  e.preventDefault();
-  const message = maxDraft.trim(); if (!message || maxBusy) return;
-  maxChat.push({ role:"j", text:message }); maxDraft = ""; maxBusy = true; renderOffice();
+// ---------- manager chats (sidebar) ----------
+const CHAT_OF = { manager:"max", marketing:"maya", finance:"felix", backtester:"bea", trader:"tess" };
+const CHATS = { max:{ team:"manager", title:"Headquarters · runs everything" }, maya:{ team:"marketing", title:"AI Marketing Firm" },
+  felix:{ team:"finance", title:"Finance · the books" }, bea:{ team:"backtester", title:"Backtesting Lab" }, tess:{ team:"trader", title:"Trading Floor" } };
+const chat = { open:false, who:"max", logs:{}, drafts:{}, busy:{} };
+const HELLO = { max:"Hi j. I run everything: hire agents, hand out tasks, add clients, run cycles, keep the books.",
+  maya:"Hi j. Ask me anything about the marketing firm: clients, the AI What If channel, content, my team.",
+  felix:"Hi j. I keep the books. Log income or costs here, or ask how much profit we made.",
+  bea:"Hi j. I run the backtests, like the ICT Silver Bullet on MNQ. Research only.",
+  tess:"Hi j. I watch the sim account and signals. I never place real trades." };
+function chatAvatar(who) { const t = TEAM[CHATS[who].team]; return `<svg viewBox="20 14 60 60">${avatarSVG(hex(t.color), t.look)}</svg>`; }
+function renderChatRail() {
+  document.getElementById("chat-rail").innerHTML = `<div class="logo">MANAGERS</div>` + Object.keys(CHATS).map(w => {
+    const t = TEAM[CHATS[w].team];
+    return `<button class="who${chat.open && chat.who === w ? " on" : ""}" data-who="${w}" data-name="${esc(t.name)} · ${esc(CHATS[w].title)}" style="--c:${hex(t.color)}">${chatAvatar(w)}${chat.busy[w] ? '<i class="dot"></i>' : ""}</button>`;
+  }).join("");
+}
+function renderChatPane() {
+  const w = chat.who, t = TEAM[CHATS[w].team], log = chat.logs[w] || [];
+  const pane = document.getElementById("chat-pane");
+  pane.innerHTML = `<div class="ph">${chatAvatar(w)}<div><b>${esc(t.name)}</b><span>${esc(CHATS[w].title)}</span></div><button id="chat-close" title="Close">×</button></div>
+    <div class="msgs" id="chat-msgs">${log.length ? "" : `<div class="a">${esc(HELLO[w])}</div>`}${log.slice(-40).map(m => m.role === "j" ? `<div class="j">${esc(m.text)}</div>`
+      : `<div class="a">${esc(m.text)}${(m.actions || []).length ? `<small>${m.actions.map(a => esc(a.tool) + (a.ok === false ? " ✕" : " ✓")).join(" · ")}</small>` : ""}</div>`).join("")}
+      ${chat.busy[w] ? `<div class="a thinking">${esc(t.name)} is working on it…</div>` : ""}</div>
+    <form id="chat-form"><textarea id="chat-in" rows="1" placeholder="Message ${esc(t.name)}…" ${chat.busy[w] ? "disabled" : ""}>${esc(chat.drafts[w] || "")}</textarea><button ${chat.busy[w] ? "disabled" : ""} title="Send">↑</button></form>
+    <div class="hint">Enter to send · Shift+Enter for a new line · managers never post, spend or trade</div>`;
+  const m = document.getElementById("chat-msgs"); m.scrollTop = m.scrollHeight;
+  if (!chat.busy[w]) document.getElementById("chat-in").focus();
+}
+async function openChat(who) {
+  chat.who = who; chat.open = true;
+  document.getElementById("chatbar").classList.add("open");
+  renderChatRail(); renderChatPane();
+  try { const r = await fetch(`api/chat?manager=${who}`, { cache:"no-store" }); if (r.ok) { chat.logs[who] = (await r.json()).history || []; } } catch {}
+  if (chat.who === who && chat.open) renderChatPane();
+}
+function closeChat() { chat.open = false; document.getElementById("chatbar").classList.remove("open"); renderChatRail(); }
+async function sendChat() {
+  const w = chat.who, message = (chat.drafts[w] || "").trim(); if (!message || chat.busy[w]) return;
+  (chat.logs[w] = chat.logs[w] || []).push({ role:"j", text:message }); chat.drafts[w] = ""; chat.busy[w] = true;
+  renderChatRail(); if (chat.who === w) renderChatPane();
   try {
-    const r = await fetch("api/max", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ message }) });
-    const out = await r.json();
-    if (!r.ok) throw new Error(out.error || r.status);
-    maxChat.push({ role:"max", text:out.reply, actions:out.actions });
-  } catch (err) { maxChat.push({ role:"max", text:"I can't hear you: start the site with python run.py serve so this chat works." }); }
-  maxBusy = false;
+    const r = await fetch("api/chat", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ manager:w, message }) });
+    const out = await r.json(); if (!r.ok) throw new Error(out.error);
+    chat.logs[w].push({ role:w, text:out.reply, actions:out.actions });
+  } catch (err) { chat.logs[w].push({ role:w, text:"I can't hear you: start the site with python run.py serve so the chats work." }); }
+  chat.busy[w] = false; renderChatRail(); if (chat.who === w && chat.open) renderChatPane();
   await loadOrg(); await refresh();
-  renderOffice();
+}
+document.getElementById("chat-rail").addEventListener("click", e => {
+  const b = e.target.closest("button[data-who]"); if (!b) return;
+  if (chat.open && chat.who === b.dataset.who) closeChat(); else openChat(b.dataset.who);
 });
+document.getElementById("chat-pane").addEventListener("click", e => { if (e.target.id === "chat-close") closeChat(); });
+document.getElementById("chat-pane").addEventListener("input", e => {
+  if (e.target.id !== "chat-in") return;
+  chat.drafts[chat.who] = e.target.value; e.target.style.height = "auto"; e.target.style.height = Math.min(140, e.target.scrollHeight) + "px";
+});
+document.getElementById("chat-pane").addEventListener("keydown", e => {
+  if (e.target.id === "chat-in" && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(); }
+  if (e.key === "Escape") { e.stopPropagation(); closeChat(); }
+});
+document.getElementById("chat-pane").addEventListener("submit", e => { e.preventDefault(); sendChat(); });
+document.getElementById("office").addEventListener("click", e => { const d = e.target.closest(".desk[data-chat]"); if (d) openChat(d.dataset.chat); });
+renderChatRail();
 
 function openOffice(id) {
   officeDept = id;
-  if (id === "manager") loadMax().then(() => officeDept === "manager" && renderOffice());
   if (id === "trading") loadFarm();
   window.closePanel();
   renderOffice();

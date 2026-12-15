@@ -67,7 +67,7 @@
         {
           "id": "mkt-scout",
           "name": "Scout",
-          "role": "Trends",
+          "role": "Trends + What if research",
           "task": "Picking topics",
           "color": "#5aa8ff",
           "look": {
@@ -75,7 +75,7 @@
             "acc": "glasses",
             "screen": "bars"
           },
-          "about": "Finds trending topics, sounds and hooks in each client's niche."
+          "about": "Researches trending \"What if\" videos and each client's niche, then ranks new original ideas."
         },
         {
           "id": "mkt-writer",

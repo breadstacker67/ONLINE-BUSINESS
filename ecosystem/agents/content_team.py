@@ -123,7 +123,11 @@ class Scout(Worker):
         return (f"Maya's plan:\n{work['maya']}\n\nAnalyst:\n{work.get('analyst') or '(none)'}\n\n"
                 "Give a ranked list of 7 content ideas. For each: title, hook angle, best platform(s), format, "
                 "why it will work now, effort S/M/L. Put the top 3 under 'Hand to Writer' at the top. "
-                "(You can't browse in this mode: base trends on the brief and say so.)")
+                "(You can't browse in this mode: base trends on the brief and say so.)"
+                + ("\n\nThis client is a 'What if' channel: make it 10 original 'What if' ideas, ranked. For each give "
+                   "the on-screen lowercase question, the HUD counter label with start and end values, the escalating "
+                   "timeline beats, and the real facts it uses. Learn from the style guide's reference accounts but never "
+                   "copy their questions, scripts or mascot." if client["slug"] == "ai-what-if" else ""))
 
 
 class Writer(Worker):

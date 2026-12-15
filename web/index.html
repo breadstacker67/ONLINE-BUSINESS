@@ -40,6 +40,68 @@
   .bubble { font-size:11px; max-width:180px; padding:4px 8px; border-radius:8px; background:rgba(255,255,255,.92); color:#111;
     pointer-events:none; opacity:0; transition:opacity .4s; white-space:normal; }
   .bubble.show { opacity:1; }
+
+  /* ---------- office view ---------- */
+  #office { position:fixed; inset:0; z-index:20; display:none; overflow:auto; padding:18px;
+    background:radial-gradient(1200px 700px at 60% 30%, #2a1660 0%, #120a2e 45%, #07061a 100%);
+    font-family:ui-sans-serif,system-ui,sans-serif; }
+  #office.open { display:block; animation:ofade .35s ease; }
+  @keyframes ofade { from { opacity:0; transform:scale(.98); } to { opacity:1; transform:none; } }
+  .o-mono { font:600 11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:.12em; text-transform:uppercase; color:#b9b3e6; }
+  .o-head { display:flex; align-items:center; gap:14px; margin-bottom:14px; }
+  .o-head h2 { margin:0; font-size:22px; }
+  .o-head .o-back { all:unset; cursor:pointer; padding:8px 14px; border-radius:10px; background:rgba(255,255,255,.08); font-weight:600; }
+  .o-head .o-back:hover { background:rgba(255,255,255,.15); }
+  .o-head .online { margin-left:auto; } .o-head .online b { color:#3ddc97; }
+  .o-layout { display:grid; grid-template-columns:260px minmax(0,1fr) 300px; gap:16px; align-items:start; }
+  .o-right { display:flex; flex-direction:column; gap:14px; }
+  .o-badge { display:inline-block; min-width:20px; padding:1px 7px; margin-left:6px; border-radius:99px; background:#ff4fa3; color:#fff; text-align:center; }
+  .o-chat { display:flex; flex-direction:column; gap:8px; max-height:420px; overflow:auto; }
+  .o-chat .m { padding:7px 10px; border-radius:10px; background:rgba(255,255,255,.06); font-size:12px; }
+  .o-chat .m b { color:var(--c); } .o-chat .m time { float:right; font:10px ui-monospace,monospace; color:#8f89b8; }
+  .o-card { background:rgba(20,14,52,.75); border:1px solid rgba(160,140,255,.18); border-radius:14px; padding:12px; }
+  .o-team { display:flex; flex-direction:column; gap:8px; }
+  .o-agent { display:flex; gap:10px; align-items:center; padding:9px 10px; border-radius:12px; background:rgba(255,255,255,.04);
+    border:1px solid var(--c); box-shadow:inset 0 0 18px -8px var(--c); }
+  .o-agent .ava { width:34px; height:34px; flex:none; }
+  .o-agent .nm { font-weight:700; } .o-agent .tk { font:11px ui-monospace,monospace; color:#c8c2f0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .o-agent .rl { margin-left:auto; font:10px ui-monospace,monospace; color:#9a93c9; text-align:right; }
+  .o-agent .bar { height:3px; border-radius:2px; background:var(--c); margin-top:5px; animation:work 3s ease-in-out infinite; transform-origin:left; }
+  @keyframes work { 0%,100% { transform:scaleX(.35); } 50% { transform:scaleX(.9); } }
+  .o-agent.empty { border-style:dashed; --c:rgba(255,255,255,.25); color:#8f89b8; box-shadow:none; }
+  .o-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:14px; }
+  .o-stat .v { font:800 26px/1.1 ui-sans-serif,system-ui; margin:6px 0 2px; }
+  .o-stat .d { font:11px ui-monospace,monospace; color:#3ddc97; }
+  .o-stat svg { width:100%; height:26px; display:block; margin-top:4px; }
+  .o-pipe { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin:8px 0 6px; }
+  .o-pc { border-radius:12px; padding:10px 12px; border:2px solid var(--c); background:linear-gradient(160deg, color-mix(in srgb, var(--c) 35%, transparent), rgba(10,6,30,.6));
+    box-shadow:0 0 22px -6px var(--c); }
+  .o-pc .k { font:600 11px ui-monospace,monospace; opacity:.85; } .o-pc .n { font:800 22px ui-sans-serif,system-ui; }
+  .o-floor { position:relative; margin-top:6px; padding:26px 10px 8px; border-radius:16px;
+    background:linear-gradient(180deg, rgba(90,60,200,.25), rgba(40,20,110,.35)); border:1px solid rgba(160,140,255,.2);
+    display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:30px 14px; }
+  .desk { position:relative; text-align:center; cursor:default; }
+  .desk svg { width:100%; height:auto; overflow:visible; }
+  .desk .bub { position:absolute; left:4%; top:-16px; max-width:88%; z-index:2; padding:3px 9px; border-radius:7px; border:1.5px solid var(--c);
+    background:rgba(14,8,40,.92); font:600 11px ui-monospace,monospace; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    box-shadow:0 0 12px -3px var(--c); }
+  .desk .tag { display:inline-block; margin-top:-6px; padding:3px 14px; border-radius:99px; border:2px solid var(--c); background:#120a2e;
+    font-weight:800; font-size:13px; box-shadow:0 0 14px -4px var(--c); }
+  .desk.head .tag::after { content:" ★"; color:#ffd36b; }
+  .desk.empty { opacity:.55; } .desk.empty .tag { border-style:dashed; font-weight:600; }
+  .desk .bob { animation:bob 2.4s ease-in-out infinite; transform-box:fill-box; }
+  @keyframes bob { 0%,100% { transform:translateY(0); } 50% { transform:translateY(-2.5px); } }
+  .desk .blink { animation:blink 1.6s steps(2) infinite; }
+  @keyframes blink { 50% { opacity:.35; } }
+  .o-bottom { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:14px; }
+  .o-appr { display:flex; gap:10px; align-items:center; padding:8px 0; border-bottom:1px solid rgba(255,255,255,.07); }
+  .o-appr .w { flex:1; } .o-appr .w b { display:block; } .o-appr .w span { font-size:12px; color:#a9a3d6; }
+  .o-appr button { all:unset; cursor:pointer; padding:6px 12px; border-radius:9px; font-weight:700; font-size:12px; }
+  .o-appr .ok { background:#ff4fa3; color:#fff; box-shadow:0 0 14px -3px #ff4fa3; } .o-appr .hold { background:rgba(255,255,255,.1); }
+  .o-appr .st { font:600 11px ui-monospace,monospace; padding:4px 8px; border-radius:7px; background:rgba(255,255,255,.08); }
+  .o-log div { font:12px/1.7 ui-monospace,monospace; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .o-note { font-size:12px; color:#a9a3d6; margin-top:8px; }
+  @media (max-width:1200px) { .o-layout { grid-template-columns:1fr; } .o-floor { grid-template-columns:repeat(2,minmax(0,1fr)); } .o-bottom { grid-template-columns:1fr; } }
   @media (max-width:700px) { #panel { left:16px; width:auto; top:auto; bottom:124px; max-height:45%; } #roster { display:none; } }
 </style>
 <script type="importmap">
@@ -55,6 +117,7 @@
 <div id="roster" class="hud"></div>
 <div id="panel" class="hud"></div>
 <div id="feed" class="hud"></div>
+<div id="office"></div>
 
 <script type="module">
 import * as THREE from "three";
@@ -68,13 +131,14 @@ const DEPTS = {
   marketing: { title:"Marketing Firm",     color:0xff5fa2, pos:[-15,0,-9],  radius:6.5, members:["marketing"] },
   finance:   { title:"Finance",            color:0xf5b942, pos:[15,0,-9],   radius:6.5, members:["finance"] },
   trading:   { title:"Day Trading Department", color:0x3ddc97, pos:[0,0,15],    radius:9.5, members:["backtester", "trader"] },
+  studio:    { title:"AI Studio · YouTube",   color:0xff4f4f, pos:[0,0,-19],   radius:7.5, members:[] },
 };
 const TEAM = {
-  manager:    { name:"Max",   role:"Manager / chief of staff", color:0x7c9cff, dept:"manager",   home:[3.5,0,3.5] },
-  marketing:  { name:"Maya",  role:"Marketing",                color:0xff5fa2, dept:"marketing", home:[0,0,5] },
-  finance:    { name:"Felix", role:"Finances",                 color:0xf5b942, dept:"finance",   home:[0,0,5] },
-  backtester: { name:"Bea",   role:"Backtesting Lab", color:0x41c7ff, dept:"trading", home:[-4.5,0,6.5] },
-  trader:     { name:"Tess",  role:"Trading Floor",              color:0x3ddc97, dept:"trading",   home:[4.5,0,6.5] },
+  manager:    { name:"Max",   role:"Manager / chief of staff", color:0x7c9cff, dept:"manager",   home:[3.5,0,3.5], look:{ hair:"#3b2a20", acc:"glasses", screen:"brief" } },
+  marketing:  { name:"Maya",  role:"Marketing",                color:0xff5fa2, dept:"marketing", home:[0,0,5],     look:{ hair:"#1d1530", acc:"headset", screen:"chat" } },
+  finance:    { name:"Felix", role:"Finances",                 color:0xf5b942, dept:"finance",   home:[0,0,5],     look:{ hair:"#8a4b22", acc:"cap", screen:"coins" } },
+  backtester: { name:"Bea",   role:"Backtesting Lab",          color:0x41c7ff, dept:"trading",   home:[-4.5,0,6.5], look:{ hair:"#2a1b12", acc:"glasses", screen:"bars" } },
+  trader:     { name:"Tess",  role:"Trading Floor",            color:0x3ddc97, dept:"trading",   home:[4.5,0,6.5], look:{ hair:"#111", acc:"visor", screen:"chart" } },
 };
 const hex = c => "#" + c.toString(16).padStart(6, "0");
 
@@ -294,6 +358,24 @@ building("trading", (g) => {
   return 8.5;
 });
 
+// AI Studio: YouTube-style studio with a giant play button
+building("studio", (g, c) => {
+  const hall = box(9, 4.5, 5, mat(0x3a2a6a, { metalness:0.3 })); hall.position.y = 2.4; g.add(hall);
+  const roof = box(9.4, 0.4, 5.4, glow(0xff4f4f, 0.6)); roof.position.y = 4.85; g.add(roof);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(6, 3.2), glow(0xff3b3b, 1.4)); screen.position.set(0, 7.4, 0); g.add(screen);
+  const back = box(6.4, 3.6, 0.3, mat(0x1a1430)); back.position.set(0, 7.4, -0.2); g.add(back);
+  const tri = new THREE.Shape(); tri.moveTo(-0.7, -0.9); tri.lineTo(1.1, 0); tri.lineTo(-0.7, 0.9); tri.lineTo(-0.7, -0.9);
+  const play = new THREE.Mesh(new THREE.ShapeGeometry(tri), new THREE.MeshBasicMaterial({ color:0xffffff })); play.position.set(0, 7.4, 0.02); g.add(play);
+  const leg = box(0.4, 2.4, 0.4, mat(0x2a2050)); leg.position.set(0, 5.3, -0.2); g.add(leg);
+  const door = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.6), glow(0xffb3b3, 0.6)); door.position.set(0, 1.45, 2.51); g.add(door);
+  for (let i = 0; i < 3; i++) {
+    const ico = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.1, 8, 24), glow([0xff4f4f, 0x25f4ee, 0xff4fa3][i], 2.5)); g.add(ico);
+    animators.push(t => { ico.position.set(Math.cos(t * 0.9 + i * 2.1) * 5, 9.8 + Math.sin(t * 2 + i) * 0.4, Math.sin(t * 0.9 + i * 2.1) * 3); ico.rotation.y = t * 2; });
+  }
+  animators.push(t => { screen.material.emissiveIntensity = 1.2 + Math.sin(t * 2) * 0.3; });
+  return 9.6;
+});
+
 // ---------- data links (packets flowing to HQ) ----------
 const packets = [];
 for (const [id, d] of Object.entries(DEPTS)) {
@@ -356,7 +438,7 @@ function updateBots(dt, t) {
       b.g.children[0].position.y = 0.95 + Math.sin(t*2 + b.phase)*0.04;
       if (b.wait <= 0) {
         // wander near home, or (non-managers) walk a report over to HQ
-        if (id !== "manager" && Math.random() < 0.35 && b.target.distanceTo(b.home) < 4) {
+        if (id !== "manager" && !TEAM[id].worker && Math.random() < 0.35 && b.target.distanceTo(b.home) < 4) {
           const toHq = new THREE.Vector3(0, 0.25, 0).sub(b.home).normalize();
           b.target = new THREE.Vector3(0, 0.25, 0).addScaledVector(toHq.negate(), 4.2);
           b.wait = 2.5; say(id, "Report for Max 📄");
@@ -395,6 +477,7 @@ async function refresh() {
     ? `live · updated ${new Date(state.updated).toLocaleString()}` : "demo mode · no agent data yet";
   renderFeed();
   if (current) openPanel(current);
+  if (officeDept) renderOffice();
 }
 
 function renderFeed() {
@@ -432,6 +515,201 @@ const VIEWS = {
     <p style="color:var(--muted)">Each winner is exported as Pine Script in <code>data/runtime/backtests/pine/</code>. Paste it into TradingView's Pine Editor to confirm in the Strategy Tester.</p>`,
 };
 
+
+// ---------- office view: inside a building ----------
+let org = null, officeDept = null;
+async function loadOrg() {
+  try { const r = await fetch("api/org", { cache:"no-store" }); if (r.ok) org = await r.json(); } catch {}
+  if (!org) try { const r = await fetch("org.json", { cache:"no-store" }); if (r.ok) org = await r.json(); } catch {}
+  spawnWorkers();
+}
+// every worker in data/org.json also gets a little robot walking around its building
+function spawnWorkers() {
+  for (const [deptId, d] of Object.entries(org?.departments || {})) {
+    if (!DEPTS[deptId]) continue;
+    (d.workers || []).forEach((w, i) => {
+      if (!w.id || TEAM[w.id]) return;
+      const ang = Math.PI * 0.15 + i * (Math.PI * 1.7 / Math.max(d.workers.length, 1)), r = DEPTS[deptId].radius - 1.2;
+      TEAM[w.id] = { name:w.name, role:w.role || "Agent", color:parseInt((w.color || "#c8c2f0").slice(1), 16), dept:deptId,
+        home:[Math.cos(ang) * r, 0, Math.sin(ang) * r], worker:true, look:w.look };
+      makeBot(w.id);
+    });
+  }
+  if (typeof renderRoster === "function") renderRoster();
+}
+const workersOf = id => ((org?.departments || {})[id]?.workers || []);
+
+function avatarSVG(color, look = {}) {
+  const hair = look.hair || "#2b1d14", acc = look.acc;
+  const accs = {
+    glasses: `<circle cx="44" cy="37" r="5" fill="none" stroke="#222" stroke-width="2"/><circle cx="56" cy="37" r="5" fill="none" stroke="#222" stroke-width="2"/><path d="M49 37h2" stroke="#222" stroke-width="2"/>`,
+    headset: `<path d="M34 36a16 16 0 0 1 32 0" fill="none" stroke="${color}" stroke-width="4"/><rect x="30" y="34" width="6" height="10" rx="3" fill="${color}"/><rect x="64" y="34" width="6" height="10" rx="3" fill="${color}"/>`,
+    cap: `<path d="M34 30a16 14 0 0 1 32 0z" fill="${color}"/><rect x="50" y="27" width="18" height="4" rx="2" fill="${color}"/>`,
+    visor: `<rect x="37" y="33" width="26" height="7" rx="3" fill="#ff4f7a"/><rect x="37" y="33" width="26" height="2" rx="1" fill="#fff" opacity=".5"/>`,
+  };
+  return `<g class="bob">
+    <path d="M28 78c2-14 12-20 22-20s20 6 22 20z" fill="${color}"/>
+    <path d="M44 58l6 6 6-6" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="2"/>
+    <circle cx="50" cy="38" r="15" fill="#f3c9a1"/>
+    <path d="M35 36c0-12 7-17 15-17s15 5 15 17c-4-6-9-8-15-8s-11 2-15 8z" fill="${hair}"/>
+    <circle cx="45" cy="39" r="1.8" fill="#222"/><circle cx="55" cy="39" r="1.8" fill="#222"/>
+    <path d="M46 45q4 3 8 0" fill="none" stroke="#a0522d" stroke-width="1.6" stroke-linecap="round"/>
+    ${accs[acc] || ""}</g>`;
+}
+
+function screenSVG(kind, color) {
+  const c = color;
+  const kinds = {
+    chart: `<polyline points="6,34 16,28 24,30 34,18 44,22 54,10" fill="none" stroke="${c}" stroke-width="2.5"/><text x="8" y="12" font-size="8" fill="#fff" font-family="monospace">+2.4%</text>`,
+    bars: [8,16,24,32,40,48].map((x,i)=>`<rect x="${x}" y="${34-[10,16,12,22,18,26][i]}" width="5" height="${[10,16,12,22,18,26][i]}" fill="${c}"/>`).join("") + `<circle cx="48" cy="12" r="5" fill="none" stroke="#fff" stroke-width="2"/>`,
+    chat: `<rect x="6" y="8" width="30" height="7" rx="3" fill="#fff" opacity=".8"/><rect x="22" y="19" width="32" height="7" rx="3" fill="${c}"/><circle cx="54" cy="9" r="2.5" fill="#ff4f7a" class="blink"/>`,
+    coins: `<circle cx="20" cy="22" r="9" fill="${c}"/><text x="16.5" y="26" font-size="11" fill="#3a2a00" font-weight="700">$</text><rect x="34" y="12" width="20" height="4" rx="2" fill="#fff" opacity=".7"/><rect x="34" y="20" width="14" height="4" rx="2" fill="#fff" opacity=".5"/><rect x="34" y="28" width="18" height="4" rx="2" fill="${c}"/>`,
+    brief: `<rect x="6" y="7" width="22" height="5" rx="2" fill="${c}"/>` + [15,21,27,33].map(y=>`<rect x="6" y="${y}" width="${[48,40,44,30][(y-15)/6]}" height="3" rx="1.5" fill="#fff" opacity=".7"/>`).join(""),
+    lines: [9,15,21,27,33].map((y,i)=>`<rect x="6" y="${y}" width="${[30,48,42,46,26][i]}" height="3" rx="1.5" fill="${i ? "#fff" : c}" opacity="${i ? .7 : 1}"/>`).join(""),
+    empty: `<text x="30" y="26" font-size="12" fill="#fff" opacity=".5" text-anchor="middle" font-family="monospace">+</text>`,
+  };
+  return kinds[kind] || kinds.lines;
+}
+
+function deskHTML(agent, isHead) {
+  const color = agent.color, empty = !!agent.empty;
+  const look = agent.look || {};
+  return `<div class="desk${isHead ? " head" : ""}${empty ? " empty" : ""}" style="--c:${color}">
+    <div class="bub">${esc(agent.task || "")}</div>
+    <svg viewBox="0 0 170 120">
+      <rect x="18" y="20" width="32" height="56" rx="10" fill="#2b2363"/>
+      ${empty ? "" : `<g transform="translate(-6,4)">${avatarSVG(color, look)}</g>`}
+      <g transform="translate(88,14)">
+        <rect x="-3" y="-3" width="66" height="46" rx="6" fill="#0c0820" stroke="${color}" stroke-width="2.5"/>
+        <g>${screenSVG(empty ? "empty" : look.screen, color)}</g>
+        <rect x="26" y="43" width="8" height="10" fill="#3a3180"/>
+      </g>
+      ${empty ? "" : `<path d="M74 64c2-8 8-10 10-6" stroke="#5be38f" stroke-width="4" fill="none" stroke-linecap="round"/><circle cx="82" cy="60" r="5" fill="#5be38f"/>`}
+      <rect x="6" y="76" width="158" height="16" rx="5" fill="#4a3fa0"/>
+      <rect x="6" y="88" width="158" height="18" rx="5" fill="#2f2770"/>
+      <rect x="22" y="94" width="50" height="3" rx="1.5" fill="${color}" opacity=".9"/>
+      <rect x="98" y="94" width="50" height="3" rx="1.5" fill="${color}" opacity=".9"/>
+      ${empty ? "" : `<rect x="140" y="66" width="10" height="10" rx="2" fill="#fff"/>`}
+    </svg>
+    <div class="tag">${esc(agent.name)}</div>
+  </div>`;
+}
+
+function headTask(id) {
+  const a = (state.agents || {})[id] || {};
+  switch (id) {
+    case "manager": return a.plan ? "Morning plan ready" : "Planning your day";
+    case "marketing": return a.plans?.length ? `Drafted ${a.plans.length} content plan${a.plans.length > 1 ? "s" : ""}` : "Planning content";
+    case "finance": return a.net != null ? `Books · net ${money(a.net)}` : "Balancing the books";
+    case "backtester": { const r = a.results || []; return r.length ? `${r.filter(x => x.approved_for_trading).length}/${r.length} strategies approved` : "Testing strategies"; }
+    case "trader": return a.account ? `${(a.mode || "sim").toUpperCase()} · equity ${money(a.account.equity)}` : "Watching the market";
+  }
+  return a.status || "idle";
+}
+
+const spark = (color, seed = 1) => {
+  let v = 14, pts = [];
+  for (let i = 0; i <= 20; i++) { v = Math.max(3, Math.min(24, v + Math.sin(i * 1.7 + seed) * 3 - 0.6)); pts.push(`${i * 5},${26 - v + i * 0.3}`); }
+  return `<svg viewBox="0 0 100 26" preserveAspectRatio="none"><polyline points="${pts.join(" ")}" fill="none" stroke="${color}" stroke-width="2.2"/></svg>`;
+};
+
+const deptMembers = id => new Set([...DEPTS[id].members, ...workersOf(id).map(w => w.id)]);
+function deptStats(id) {
+  const ids = deptMembers(id);
+  const A = state.agents || {}, pend = (state.approvals || []).filter(x => x.status === "pending" && (id === "manager" || ids.has(x.agent))).length;
+  const S = (k, v, d, c) => ({ k, v, d, c });
+  if (id === "manager") return [S("Agents online", Object.keys(TEAM).length + Object.values(org?.departments || {}).reduce((n, d) => n + (d.workers || []).length, 0), "all departments", "#7c9cff"),
+    S("Needs your OK", pend, "waiting on you", "#ff4fa3"), S("Last cycle", state.updated ? new Date(state.updated).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" }) : "–", "agents ran", "#41c7ff")];
+  if (id === "marketing") return [S("Clients", A.marketing?.clients ?? 0, "active", "#ff5fa2"), S("Plans drafted", A.marketing?.plans?.length ?? 0, "this week", "#ffb44f"),
+    S("Needs your OK", pend, "before posting", "#ff4fa3")];
+  if (id === "finance") return [S("Income", money(A.finance?.income), "this month", "#3ddc97"), S("Spend", money(A.finance?.expenses), "this month", "#ff5d6c"),
+    S("Net", money(A.finance?.net), "this month", "#f5b942"), S("Sim trading P&L", money(A.finance?.trading_pnl_sim), "fake money", "#41c7ff")];
+  if (id === "studio") return [S("Agents", workersOf("studio").length, "ready for tasks", "#ff4f4f"), S("Videos made", 0, "connect later", "#ff9a3c"),
+    S("Scheduled", 0, "this week", "#25f4ee"), S("Needs your OK", pend, "before publishing", "#ff4fa3")];
+  const r = A.backtester?.results || [], acct = A.trader?.account || {};
+  return [S("Equity", money(acct.equity), (A.trader?.mode || "sim") + " account", "#3ddc97"), S("Cash", money(acct.cash), "available", "#41c7ff"),
+    S("Positions", Object.keys(acct.positions || {}).length, "open now", "#f5b942"), S("Approved strategies", `${r.filter(x => x.approved_for_trading).length}/${r.length}`, "passed out-of-sample", "#a78bfa")];
+}
+
+function deptPipeline(id) {
+  const A = state.agents || {}, P = (k, n, c) => ({ k, n, c });
+  if (id === "manager") return [P("Marketing Firm", A.marketing?.status || "idle", "#ff5fa2"), P("Finance", A.finance?.status || "idle", "#f5b942"),
+    P("Day Trading", A.trader?.status || "idle", "#3ddc97"), P("AI Studio", `${workersOf("studio").length} agents`, "#ff4f4f")];
+  if (id === "marketing") { const ch = {}; (A.marketing?.plans || []).forEach(() => {}); ["TikTok", "Instagram", "X", "YouTube"].forEach(c => ch[c] = 0);
+    return [P("TikTok", "drafts", "#25f4ee"), P("Instagram", "drafts", "#ff4fa3"), P("X", "drafts", "#9aa4ff"), P("YouTube", "soon", "#ff4f4f")]; }
+  if (id === "studio") return [P("YouTube", "0 videos", "#ff4f4f"), P("Shorts", "0 posts", "#ff8a3c"), P("TikTok", "0 posts", "#25f4ee"), P("Reels", "0 posts", "#ff4fa3")];
+  if (id === "finance") return Object.entries(A.finance?.by_category || {}).slice(0, 4).map(([k, v], i) => P(k, money(v), ["#f5b942", "#ff5fa2", "#41c7ff", "#a78bfa"][i]));
+  return (A.trader?.signals || []).map(sg => P(`${sg.symbol} · ${sg.strategy}`, sg.signal.toUpperCase(), sg.signal === "long" ? "#3ddc97" : sg.signal === "short" ? "#ff5d6c" : "#8f89b8"));
+}
+
+function renderOffice() {
+  const id = officeDept; if (!id) return;
+  const d = DEPTS[id], el = document.getElementById("office");
+  const heads = d.members.map(m => ({ ...TEAM[m], id:m, color:hex(TEAM[m].color), task:headTask(m) }));
+  const workers = workersOf(id).map(w => ({ ...w, color:w.color || "#c8c2f0", look:w.look || { screen:"lines" }, task:w.task || "Waiting for a task" }));
+  const people = [...heads, ...workers];
+  const open = Math.max(8 - people.length, 0) || (people.length % 4 ? 4 - people.length % 4 : 0);
+  const empties = Array.from({ length:open }, () => ({ name:"Open desk", task:"Add an agent in data/org.json", color:"rgba(255,255,255,.35)", empty:true }));
+  const memberIds = deptMembers(id);
+  const appr = (state.approvals || []).filter(x => id === "manager" || memberIds.has(x.agent));
+  const pending = appr.filter(x => x.status === "pending");
+  const feed = (state.feed || []).filter(f => id === "manager" || memberIds.has(f.agent)).slice(0, 14);
+  const pipe = deptPipeline(id);
+  el.innerHTML = `
+    <div class="o-head">
+      <button class="o-back" onclick="window.closeOffice()">← Back to island</button>
+      <h2 style="color:${hex(d.color)}">${d.title}</h2>
+      <span class="o-mono online"><b>●</b> ${people.length} online</span>
+    </div>
+    <div class="o-layout">
+      <div class="o-card"><div class="o-mono" style="margin-bottom:10px">Agent team</div><div class="o-team">
+        ${people.map((a, i) => `<div class="o-agent" style="--c:${a.color}"><svg class="ava" viewBox="20 14 60 60">${avatarSVG(a.color, a.look)}</svg>
+          <div style="min-width:0;flex:1"><div class="nm">${esc(a.name)}${i < heads.length ? ' <span style="color:#ffd36b">★</span>' : ""}</div>
+          <div class="tk">${esc(a.task)}</div><div class="bar"></div></div><div class="rl">${esc(i < heads.length ? "Head" : (a.role || "Agent"))}</div></div>`).join("")}
+        ${empties.slice(0, 2).map(() => `<div class="o-agent empty"><div style="flex:1"><div class="nm">+ Hire an agent</div><div class="tk">add it to data/org.json</div></div></div>`).join("")}
+      </div></div>
+      <div>
+        <div class="o-stats">${deptStats(id).map((s, i) => `<div class="o-card o-stat"><div class="o-mono">${esc(s.k)}</div><div class="v">${esc(s.v)}</div><div class="d">${esc(s.d)}</div>${spark(s.c, i + 1)}</div>`).join("")}</div>
+        <div class="o-mono">${id === "trading" ? "Signals" : id === "studio" ? "Content pipeline" : id === "finance" ? "Spending by category" : id === "manager" ? "Departments" : "Content pipeline"}</div>
+        <div class="o-pipe">${pipe.length ? pipe.map(p => `<div class="o-pc" style="--c:${p.c}"><div class="k">${esc(p.k)}</div><div class="n">${esc(p.n)}</div></div>`).join("") : '<div class="o-note">Nothing yet. Run <code>python run.py cycle</code>.</div>'}</div>
+        <div class="o-floor">${people.map((a, i) => deskHTML(a, i < heads.length)).join("")}${empties.map(e => deskHTML(e, false)).join("")}</div>
+      </div>
+      <div class="o-right">
+        <div class="o-card"><div class="o-mono">Needs your OK <span class="o-badge">${pending.length}</span></div>
+          ${appr.length ? appr.slice(0, 8).map(x => `<div class="o-appr"><div class="w"><b>${esc(x.what)}</b><span>${esc(x.why)}</span></div>
+            ${x.status === "pending" ? `<button class="ok" data-id="${esc(x.id)}" data-d="approved">Approve</button><button class="hold" data-id="${esc(x.id)}" data-d="held">Hold</button>`
+              : `<span class="st">${esc(x.status)}</span>`}</div>`).join("") : '<div class="o-note">Nothing waiting on you.</div>'}
+          <div class="o-note" id="o-msg">Agents never post, send, spend or trade real money without your OK.</div></div>
+        <div class="o-card"><div class="o-mono" style="margin-bottom:8px">Live activity</div><div class="o-chat">
+          ${feed.length ? feed.map(f => { const t = TEAM[f.agent] || { name:f.agent, color:0xffffff };
+            return `<div class="m" style="--c:${hex(t.color)}"><time>${f.t ? new Date(f.t).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" }) : ""}</time><b>${esc(t.name)}</b> ${esc(f.text)}</div>`; }).join("")
+            : '<div class="o-note">No activity yet.</div>'}
+        </div></div>
+      </div>
+    </div>`;
+}
+
+document.getElementById("office").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-d]"); if (!b) return;
+  const msg = document.getElementById("o-msg");
+  try {
+    const r = await fetch("api/approvals", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ id:b.dataset.id, decision:b.dataset.d }) });
+    if (!r.ok) throw new Error((await r.json()).error || r.status);
+    const item = await r.json();
+    const local = (state.approvals || []).find(x => x.id === item.id); if (local) Object.assign(local, item);
+    renderOffice();
+  } catch (err) { msg.textContent = "Couldn't save: start the site with python run.py serve so the buttons work."; msg.style.color = "#ff8fa3"; }
+});
+
+function openOffice(id) {
+  officeDept = id;
+  window.closePanel();
+  renderOffice();
+  document.getElementById("office").classList.add("open");
+}
+window.closeOffice = () => { officeDept = null; document.getElementById("office").classList.remove("open"); };
+addEventListener("keydown", e => { if (e.key === "Escape") window.closeOffice(); });
+
 let current = null;
 const agentSection = (id, big) => {
   const t = TEAM[id], a = (state.agents || {})[id] || {};
@@ -457,12 +735,19 @@ function focus(id) {
   const p = new THREE.Vector3(...(DEPTS[id] || DEPTS[TEAM[id].dept]).pos);
   controls.autoRotate = false;
   flyTo = { target: p.clone().setY(3), cam: p.clone().add(new THREE.Vector3(10, 11, 14)), t: 0 };
-  openPanel(id);
+  if (TEAM[id]?.worker) id = TEAM[id].dept;              // worker robots open their department
+  if (DEPTS[id]) setTimeout(() => openOffice(id), 450); // buildings open their office
+  else openPanel(id);                                   // robots open their own card
 }
 let flyTo = null;
 
-document.getElementById("roster").innerHTML = Object.entries(DEPTS).map(([id, d]) =>
-  `<button data-id="${id}"><i style="background:${hex(d.color)}"></i>${d.title} · ${d.members.map(m => TEAM[m].name).join(" & ")}</button>`).join("");
+function renderRoster() {
+  document.getElementById("roster").innerHTML = Object.entries(DEPTS).map(([id, d]) => {
+    const heads = d.members.map(m => TEAM[m].name).join(" & "), n = workersOf(id).length;
+    return `<button data-id="${id}"><i style="background:${hex(d.color)}"></i>${d.title}${heads ? " · " + heads : ""}${n ? ` <span style="color:var(--muted)">+${n}</span>` : ""}</button>`;
+  }).join("");
+}
+renderRoster();
 document.getElementById("roster").addEventListener("click", e => { const b = e.target.closest("button"); if (b) focus(b.dataset.id); });
 
 const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
@@ -500,8 +785,8 @@ function frame(dt, t) {
 window.__frame = frame; // lets tests render a single frame
 renderer.setAnimationLoop(() => { const dt = Math.min(clock.getDelta(), 0.05); frame(dt, clock.elapsedTime); });
 
-refresh();
-setInterval(refresh, 10000);
+loadOrg().then(refresh);
+setInterval(() => loadOrg().then(refresh), 10000);
 </script>
 </body>
 </html>

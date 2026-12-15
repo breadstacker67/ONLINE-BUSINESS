@@ -29,6 +29,17 @@ Every page and every action (chats, approvals, money) needs the PIN from other d
 device out for 10 minutes. Your Mac itself never needs the PIN. It's plain HTTP on your own network, so use it on
 home Wi-Fi, not public Wi-Fi. Without `--lan` nothing changes: the site only listens on your Mac.
 
+### On cellular (away from home)
+
+1. Install Cloudflare's tunnel tool once: `brew install cloudflared`
+2. Add a long passphrase to `.env` (12+ characters, not one you use elsewhere): `DASHBOARD_PASSPHRASE=...`
+3. Run `python run.py serve --tunnel`. It prints an `https://<random>.trycloudflare.com` link: open it on your phone
+   on any network and type the passphrase. Sign-in lasts 7 days.
+
+In this mode nothing is trusted by default, not even the Mac: every page and API call needs the passphrase.
+5 wrong tries lock that visitor out for 10 minutes, and 20 wrong tries from anywhere lock all sign-ins for 10 minutes.
+The link changes each time you restart and stops working when you press Ctrl+C.
+
 ## Revenue and profit
 
 The top-right panel on the island shows **revenue, costs and profit** for today, this month and all time, split by

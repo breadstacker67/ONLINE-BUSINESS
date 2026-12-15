@@ -4,6 +4,7 @@
   python run.py cycle            run every agent once, update the 3D world, send the morning plan
   python run.py serve            open the 3D world at http://localhost:8000
   python run.py serve --lan      also open it to your phone on the same Wi-Fi (PIN from DASHBOARD_PIN in .env)
+  python run.py serve --tunnel   a link that works on cellular (cloudflared + DASHBOARD_PASSPHRASE in .env)
   python run.py backtest --source yahoo:SPY   backtest every strategy on one market
   python run.py loop --minutes 15             keep cycling (trading hours etc.)
   python run.py topstepx         check the read-only TopstepX connection
@@ -180,7 +181,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.auth is None:
             return True
         from ecosystem import lan
-        ip = self.client_address[0]
+        ip = self.auth.visitor(self.client_address[0], self.headers)
         path = self.path.split("?")[0]
         if path == "/login":
             if self.command == "POST":
@@ -191,20 +192,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 token = None if wait else self.auth.login(ip, pin)
                 if token:
                     cookie = (f"{lan.COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/; "
-                              f"Max-Age={lan.SESSION_DAYS * 86400}")
+                              f"Max-Age={self.auth.session_days * 86400}" + ("; Secure" if self.auth.tunnel else ""))
                     self._redirect("/", [("Set-Cookie", cookie)])
                 else:
                     wait = self.auth.locked(ip)
-                    msg = f"Too many tries. Wait {wait // 60 + 1} min." if wait else "Wrong PIN."
-                    self._send_html(lan.LOGIN_PAGE.replace("{error}", msg), 401)
+                    wrong = "Wrong passphrase." if self.auth.tunnel else "Wrong PIN."
+                    msg = f"Too many tries. Wait {wait // 60 + 1} min." if wait else wrong
+                    self._send_html(lan.login_page(self.auth, msg), 401)
             else:
-                self._send_html(lan.LOGIN_PAGE.replace("{error}", ""))
+                self._send_html(lan.login_page(self.auth))
             return False
         if path == "/logout":
             self.auth.logout(self._cookie())
             self._redirect("/login", [("Set-Cookie", f"{lan.COOKIE}=; Path=/; Max-Age=0")])
             return False
-        if lan.is_local(ip) or self.auth.valid(self._cookie()):
+        if self.auth.is_local(self.client_address[0], self.headers) or self.auth.valid(self._cookie()):
             return True
         if path.startswith("/api/"):
             self._json({"error": "sign in first"}, 401)
@@ -322,8 +324,33 @@ def cmd_serve(args) -> None:
         print(f"Phone mode ON. On your phone (same Wi-Fi) open:  http://{lan.local_ip()}:{args.port}")
         print("  It asks for your DASHBOARD_PIN once, then remembers this phone for 30 days.")
         print("  Home Wi-Fi only: don't use phone mode on public Wi-Fi.")
+    tunnel = None
+    if args.tunnel:
+        from ecosystem import lan
+        if args.lan:
+            sys.exit("Pick one: --lan (home Wi-Fi) or --tunnel (anywhere).")
+        try:
+            Handler.auth = lan.from_env(tunnel=True)
+        except ValueError as exc:
+            sys.exit(f"Cellular link is off: {exc}\n  e.g. add a line DASHBOARD_PASSPHRASE=<12+ characters, "
+                     "not a word you use elsewhere> to .env")
+        host = "127.0.0.1"   # only cloudflared reaches it; every request still needs the passphrase
+    srv = http.server.ThreadingHTTPServer((host, args.port), handler)
     print(f"3D world at http://localhost:{args.port}  (Ctrl+C to stop)")
-    http.server.ThreadingHTTPServer((host, args.port), handler).serve_forever()
+    if args.tunnel:
+        tunnel, url = lan.start_tunnel(args.port)
+        if tunnel is None:
+            print(f"No cellular link: {url}.")
+            print(f"  Or run it yourself in another window: cloudflared tunnel --url http://127.0.0.1:{args.port}")
+        else:
+            print(f"Cellular link ON. Open on your phone (any network):  {url}")
+        print("  Everyone (this Mac too) needs your DASHBOARD_PASSPHRASE. Sign-in lasts 7 days.")
+        print("  The link changes every time you restart. Ctrl+C turns it off.")
+    try:
+        srv.serve_forever()
+    finally:
+        if tunnel is not None:
+            tunnel.terminate()
 
 
 def cmd_propfarm(args) -> None:
@@ -349,6 +376,8 @@ def main() -> None:
     s = sub.add_parser("serve")
     s.add_argument("--port", type=int, default=8000)
     s.add_argument("--lan", action="store_true", help="open it to your phone on the same Wi-Fi (needs DASHBOARD_PIN in .env)")
+    s.add_argument("--tunnel", action="store_true",
+                   help="HTTPS link that works on cellular via cloudflared (needs DASHBOARD_PASSPHRASE in .env)")
     tx = sub.add_parser("topstepx", help="check the TopstepX connection (read-only)")
     tx.add_argument("--symbol", default="MNQ")
     tx.add_argument("--timeframe", default="5m")

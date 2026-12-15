@@ -55,3 +55,29 @@ def test_approved_items_become_ready_to_post_never_posted(tmp_path, monkeypatch)
     approvals.decide("x", "approved")
     content_team.run_team(World(), EchoLLM(), firm.clients()[0])
     assert next(a for a in approvals.load() if a["id"] == "x")["status"] == "ready_to_post"
+
+
+class HiggsLLM(EchoLLM):
+    def ask(self, system, prompt, **kw):
+        self.prompts.append((system, prompt))
+        if system.endswith("You are Designer, the visual designer."):
+            return ("Covers...\n\n# Higgsfield prompts · Never Die\n## Scene 01 · 0:00-0:05 · 5s · 9:16\n```\nmascot\n```\n"
+                    "\n# Higgsfield prompts · moon-close\n## Scene 01\n```\nmoon\n```\nHand to Publisher")
+        return "OUT"
+
+
+def test_higgsfield_files_and_scene_footage(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    folder = tmp_path / "inputs" / "footage" / "acme" / "never-die"
+    folder.mkdir(parents=True)
+    for n in ("scene-01.mp4", "scene-02.mp4"):
+        (folder / n).write_bytes(b"x")
+    llm = HiggsLLM()
+    content_team.run_team(World(), llm, firm.clients()[0])
+    files = sorted(p.name for p in (tmp_path / "outputs" / "designer").glob("*-higgsfield.md"))
+    assert [f.split("-", 4)[-1] for f in files] == ["moon-close-higgsfield.md", "never-die-higgsfield.md"]
+    assert "mascot" in next(p for p in (tmp_path / "outputs" / "designer").glob("*never-die-higgsfield.md")).read_text()
+    clipper = next(p for s, p in llm.prompts if "Clipper" in s)
+    assert "never-die: scene-01.mp4, scene-02.mp4" in clipper
+    tasks = json.loads((tmp_path / "state" / "tasks.json").read_text())
+    assert tasks["agents"]["clipper"]["status"] == "done"

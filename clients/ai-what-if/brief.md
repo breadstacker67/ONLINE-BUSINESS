@@ -36,8 +36,15 @@ Status: active
 | Instagram | (add) | 3–5 | cross-post Reels *(guess)* |
 | X | (add) | optional | post the question as a poll *(guess)* |
 
-## How a video gets made *(guess)*
-1. Scout picks the question. 2. Writer writes a 60–90s escalating-timeline script + 3 hooks, following the Style guide. 3. Designer writes AI image/video prompts and the cover. 4. You generate the visuals and voiceover with your AI tools and drop the raw video in `inputs/footage/ai-what-if/`. 5. Clipper/Editor cut, caption and format it. 6. Publisher schedules it for your OK.
+## How a video gets made
+1. Scout picks the question. 2. Writer writes a 60–90s escalating-timeline script, 3 hooks and a scene list, following the Style guide. 3. Designer turns the scene list into one copy-paste **Higgsfield prompt file** per video (`outputs/designer/ai-what-if-<date>-<video-slug>-higgsfield.md`) plus the cover. 4. You generate each scene in Higgsfield by hand (9:16, the duration listed) and save the clips to `inputs/footage/ai-what-if/<video-slug>/` as `scene-01.mp4`, `scene-02.mp4`… (add `voiceover.mp3` if you make one). 5. Clipper joins the scenes into a rough cut; Editor adds the HUD, captions, pop-ups and audio. 6. Publisher schedules it for your OK.
+
+## Character reference (paste into every Higgsfield prompt) *(guess: edit it, then keep it fixed forever)*
+Our own mascot, not anyone else's: a small, friendly 3D cartoon character with a round head, big glossy cyan eyes, short messy purple hair, a yellow hoodie with a cyan lightning-bolt patch on the chest, dark purple joggers and chunky white sneakers; soft clay-like 3D look, rounded proportions, expressive face.
+
+Once you get a clip where the mascot looks right, save a clean front-facing still of it as `clients/ai-what-if/assets/mascot.png` and upload that same image as the reference in Higgsfield every time (if your plan has a character/reference option), so the mascot stays identical across videos.
+
+**Style line (end of every prompt):** stylized 3D animation, soft clay render, warm cinematic lighting, vibrant purple, cyan and yellow accents, vertical 9:16, smooth camera motion, no text, no logos.
 
 ## Content buckets *(guess)*
 - Space ("What if the Sun went out for 1 second?")

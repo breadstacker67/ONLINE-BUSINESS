@@ -88,6 +88,16 @@ claude -p "/run-cycle"
 
 No Claude Code? `python run.py cycle` runs a simpler built-in version of the same handoff order.
 
+#### Making the videos with Higgsfield
+
+Higgsfield has no API (and its terms don't allow automating it), so you generate the clips and the agents do the rest:
+
+1. After a cycle, open `outputs/designer/<client>-<date>-<video-slug>-higgsfield.md`: one copy-paste prompt per scene,
+   with the character reference, duration and 9:16 aspect ratio.
+2. Generate each scene in Higgsfield and save them to `inputs/footage/<client>/<video-slug>/scene-01.mp4`, `scene-02.mp4`, …
+3. Run `/run-cycle` again: Clipper checks every scene is there and joins them, Editor adds the HUD, captions and audio,
+   and Publisher queues it for your OK.
+
 #### Add a client
 
 Copy `clients/example/brief.md` to `clients/<client-name>/brief.md`, fill it in, and set `Status: active`.

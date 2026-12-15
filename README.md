@@ -8,12 +8,11 @@ Backtesting Lab, and approved strategies cross the skybridge to Tess on the trad
 | Agent | Building | What it does |
 |---|---|---|
 | **Max** | HQ tower | Manager. Reads every report plus `data/notes.md`, writes your morning plan, pushes it to your phone. |
-| **Maya** | Marketing firm | Writes a 7-day content calendar and ready-to-post captions per client. Drafts only, never posts. |
+| **Maya** | AI Marketing Firm | Head of a team of 8 (Scout, Writer, Designer, Clipper, Editor, Publisher, Community, Analyst) that works every client each cycle. Drafts only; posting and replies wait for your OK. |
 | **Felix** | Bank | Reads `data/finance/transactions.csv`, sums income/spend by category, tracks sim trading P&L, suggests 3 money moves. |
 | **Bea** | Day Trading Department (Backtesting Lab) | Runs 7 TradingView-style strategies on every watchlist symbol, checks them out-of-sample, approves only the ones that hold up, and exports each winner as Pine Script v6. |
 | **Tess** | Day Trading Department (Trading Floor) | Day trading bot. Trades only Bea's approved strategies, sizes every position by your risk rules. Simulated money by default. |
 
-| **AI Studio** | YouTube studio | 8 agents with desks ready: Analyst, Community, Publisher, Designer, Scout, Writer, Clipper, Editor. They wait for tasks; their real work comes in the next phase. |
 
 ![3D world](docs/world.png)
 
@@ -23,7 +22,24 @@ Click any building (or its name in the left menu) to step inside its office: eve
 department at a desk with what it's working on, stats for the department, a **Needs your OK**
 approval queue with Approve / Hold buttons, and a live activity feed. Press Esc or *Back to island* to leave.
 
-![Office view](docs/office-studio.png)
+![Office view](docs/office-marketing.png)
+
+### The AI Marketing Firm team (YouTube, Shorts, TikTok, Instagram, X)
+
+Every cycle Maya runs her 8 agents in order for each client in `data/marketing/clients.json`, each building on the last:
+
+| Agent | Does | Reads |
+|---|---|---|
+| Scout | 5 topics and hooks for the week | the client's audience and channels |
+| Writer | 3 short-video scripts + captions | Scout's topics |
+| Designer | thumbnail briefs + AI image prompts | Writer's scripts |
+| Clipper | best moments to cut into clips | transcripts in `data/marketing/videos/*.txt` |
+| Editor | edit plan, on-screen captions, pacing | scripts + clips |
+| Publisher | 7-day posting schedule → **Needs your OK** | scripts |
+| Community | reply drafts → **Needs your OK** | `data/marketing/inbox.json` |
+| Analyst | weekly report + 3 decisions | `data/marketing/metrics.csv` |
+
+Their work lands in `data/runtime/marketing/<client>/<date>/<agent>.md`. Nothing is posted or sent.
 
 ### Add an agent to a department
 

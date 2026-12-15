@@ -68,6 +68,7 @@
   .o-agent .rl { margin-left:auto; font:10px ui-monospace,monospace; color:#9a93c9; text-align:right; }
   .o-agent .bar { height:3px; border-radius:2px; background:var(--c); margin-top:5px; animation:work 3s ease-in-out infinite; transform-origin:left; }
   @keyframes work { 0%,100% { transform:scaleX(.35); } 50% { transform:scaleX(.9); } }
+  .o-about { font-size:11px; color:#a9a3d6; margin:-4px 4px 2px 12px; line-height:1.35; }
   .o-agent.empty { border-style:dashed; --c:rgba(255,255,255,.25); color:#8f89b8; box-shadow:none; }
   .o-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:14px; }
   .o-stat .v { font:800 26px/1.1 ui-sans-serif,system-ui; margin:6px 0 2px; }
@@ -128,10 +129,9 @@ import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer
 // Departments are buildings; agents are the robots who work in them.
 const DEPTS = {
   manager:   { title:"Headquarters",       color:0x7c9cff, pos:[0,0,0],     radius:6.5, members:["manager"] },
-  marketing: { title:"Marketing Firm",     color:0xff5fa2, pos:[-15,0,-9],  radius:6.5, members:["marketing"] },
+  marketing: { title:"AI Marketing Firm",     color:0xff5fa2, pos:[-15,0,-9],  radius:6.5, members:["marketing"] },
   finance:   { title:"Finance",            color:0xf5b942, pos:[15,0,-9],   radius:6.5, members:["finance"] },
   trading:   { title:"Day Trading Department", color:0x3ddc97, pos:[0,0,15],    radius:9.5, members:["backtester", "trader"] },
-  studio:    { title:"AI Studio · YouTube",   color:0xff4f4f, pos:[0,0,-19],   radius:7.5, members:[] },
 };
 const TEAM = {
   manager:    { name:"Max",   role:"Manager / chief of staff", color:0x7c9cff, dept:"manager",   home:[3.5,0,3.5], look:{ hair:"#3b2a20", acc:"glasses", screen:"brief" } },
@@ -358,24 +358,6 @@ building("trading", (g) => {
   return 8.5;
 });
 
-// AI Studio: YouTube-style studio with a giant play button
-building("studio", (g, c) => {
-  const hall = box(9, 4.5, 5, mat(0x3a2a6a, { metalness:0.3 })); hall.position.y = 2.4; g.add(hall);
-  const roof = box(9.4, 0.4, 5.4, glow(0xff4f4f, 0.6)); roof.position.y = 4.85; g.add(roof);
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(6, 3.2), glow(0xff3b3b, 1.4)); screen.position.set(0, 7.4, 0); g.add(screen);
-  const back = box(6.4, 3.6, 0.3, mat(0x1a1430)); back.position.set(0, 7.4, -0.2); g.add(back);
-  const tri = new THREE.Shape(); tri.moveTo(-0.7, -0.9); tri.lineTo(1.1, 0); tri.lineTo(-0.7, 0.9); tri.lineTo(-0.7, -0.9);
-  const play = new THREE.Mesh(new THREE.ShapeGeometry(tri), new THREE.MeshBasicMaterial({ color:0xffffff })); play.position.set(0, 7.4, 0.02); g.add(play);
-  const leg = box(0.4, 2.4, 0.4, mat(0x2a2050)); leg.position.set(0, 5.3, -0.2); g.add(leg);
-  const door = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.6), glow(0xffb3b3, 0.6)); door.position.set(0, 1.45, 2.51); g.add(door);
-  for (let i = 0; i < 3; i++) {
-    const ico = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.1, 8, 24), glow([0xff4f4f, 0x25f4ee, 0xff4fa3][i], 2.5)); g.add(ico);
-    animators.push(t => { ico.position.set(Math.cos(t * 0.9 + i * 2.1) * 5, 9.8 + Math.sin(t * 2 + i) * 0.4, Math.sin(t * 0.9 + i * 2.1) * 3); ico.rotation.y = t * 2; });
-  }
-  animators.push(t => { screen.material.emissiveIntensity = 1.2 + Math.sin(t * 2) * 0.3; });
-  return 9.6;
-});
-
 // ---------- data links (packets flowing to HQ) ----------
 const packets = [];
 for (const [id, d] of Object.entries(DEPTS)) {
@@ -577,7 +559,7 @@ function screenSVG(kind, color) {
 function deskHTML(agent, isHead) {
   const color = agent.color, empty = !!agent.empty;
   const look = agent.look || {};
-  return `<div class="desk${isHead ? " head" : ""}${empty ? " empty" : ""}" style="--c:${color}">
+  return `<div class="desk${isHead ? " head" : ""}${empty ? " empty" : ""}" style="--c:${color}" title="${esc(agent.about || "")}">
     <div class="bub">${esc(agent.task || "")}</div>
     <svg viewBox="0 0 170 120">
       <rect x="18" y="20" width="32" height="56" rx="10" fill="#2b2363"/>
@@ -602,7 +584,7 @@ function headTask(id) {
   const a = (state.agents || {})[id] || {};
   switch (id) {
     case "manager": return a.plan ? "Morning plan ready" : "Planning your day";
-    case "marketing": return a.plans?.length ? `Drafted ${a.plans.length} content plan${a.plans.length > 1 ? "s" : ""}` : "Planning content";
+    case "marketing": return a.plans?.length ? `Team done · ${a.plans.length} client${a.plans.length > 1 ? "s" : ""}` : "Running the team";
     case "finance": return a.net != null ? `Books · net ${money(a.net)}` : "Balancing the books";
     case "backtester": { const r = a.results || []; if (a.topstepx?.connected) return `TopstepX · ${r.filter(x => x.venue === "TopstepX").length} futures tested`; return r.length ? `${r.filter(x => x.approved_for_trading).length}/${r.length} strategies approved` : "Testing strategies"; }
     case "trader": return a.account ? `${(a.mode || "sim").toUpperCase()} · equity ${money(a.account.equity)}` : "Watching the market";
@@ -623,12 +605,10 @@ function deptStats(id) {
   const S = (k, v, d, c) => ({ k, v, d, c });
   if (id === "manager") return [S("Agents online", Object.keys(TEAM).length + Object.values(org?.departments || {}).reduce((n, d) => n + (d.workers || []).length, 0), "all departments", "#7c9cff"),
     S("Needs your OK", pend, "waiting on you", "#ff4fa3"), S("Last cycle", state.updated ? new Date(state.updated).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" }) : "–", "agents ran", "#41c7ff")];
-  if (id === "marketing") return [S("Clients", A.marketing?.clients ?? 0, "active", "#ff5fa2"), S("Plans drafted", A.marketing?.plans?.length ?? 0, "this week", "#ffb44f"),
+  if (id === "marketing") return [S("Clients", A.marketing?.clients ?? 0, "active", "#ff5fa2"), S("Team", workersOf("marketing").length + 1, "Maya + agents", "#41d1ff"), S("Plans drafted", A.marketing?.plans?.length ?? 0, "this week", "#ffb44f"),
     S("Needs your OK", pend, "before posting", "#ff4fa3")];
   if (id === "finance") return [S("Income", money(A.finance?.income), "this month", "#3ddc97"), S("Spend", money(A.finance?.expenses), "this month", "#ff5d6c"),
     S("Net", money(A.finance?.net), "this month", "#f5b942"), S("Sim trading P&L", money(A.finance?.trading_pnl_sim), "fake money", "#41c7ff")];
-  if (id === "studio") return [S("Agents", workersOf("studio").length, "ready for tasks", "#ff4f4f"), S("Videos made", 0, "connect later", "#ff9a3c"),
-    S("Scheduled", 0, "this week", "#25f4ee"), S("Needs your OK", pend, "before publishing", "#ff4fa3")];
   const r = A.backtester?.results || [], acct = A.trader?.account || {};
   return [S("Equity", money(acct.equity), (A.trader?.mode || "sim") + " account", "#3ddc97"), S("Cash", money(acct.cash), "available", "#41c7ff"),
     S("Positions", Object.keys(acct.positions || {}).length, "open now", "#f5b942"), S("Approved strategies", `${r.filter(x => x.approved_for_trading).length}/${r.length}`, "passed out-of-sample", "#a78bfa"),
@@ -638,10 +618,10 @@ function deptStats(id) {
 function deptPipeline(id) {
   const A = state.agents || {}, P = (k, n, c) => ({ k, n, c });
   if (id === "manager") return [P("Marketing Firm", A.marketing?.status || "idle", "#ff5fa2"), P("Finance", A.finance?.status || "idle", "#f5b942"),
-    P("Day Trading", A.trader?.status || "idle", "#3ddc97"), P("AI Studio", `${workersOf("studio").length} agents`, "#ff4f4f")];
+    P("Day Trading", A.trader?.status || "idle", "#3ddc97"), P("AI Marketing team", `${workersOf("marketing").length} agents`, "#ff4f4f")];
   if (id === "marketing") { const ch = {}; (A.marketing?.plans || []).forEach(() => {}); ["TikTok", "Instagram", "X", "YouTube"].forEach(c => ch[c] = 0);
-    return [P("TikTok", "drafts", "#25f4ee"), P("Instagram", "drafts", "#ff4fa3"), P("X", "drafts", "#9aa4ff"), P("YouTube", "soon", "#ff4f4f")]; }
-  if (id === "studio") return [P("YouTube", "0 videos", "#ff4f4f"), P("Shorts", "0 posts", "#ff8a3c"), P("TikTok", "0 posts", "#25f4ee"), P("Reels", "0 posts", "#ff4fa3")];
+    const n = (A.marketing?.plans || []).length;
+    return [P("YouTube", `${n * 3} scripts`, "#ff4f4f"), P("Shorts / TikTok", `${n * 3} drafts`, "#25f4ee"), P("Instagram", `${n * 3} drafts`, "#ff4fa3"), P("X", "drafts", "#9aa4ff")]; }
   if (id === "finance") return Object.entries(A.finance?.by_category || {}).slice(0, 4).map(([k, v], i) => P(k, money(v), ["#f5b942", "#ff5fa2", "#41c7ff", "#a78bfa"][i]));
   const tsx = (A.backtester?.topstepx?.accounts || []).map(x => P(`TopstepX · ${x.name}`, money(x.balance), "#ff8a3c"));
   const tsxTests = (A.backtester?.results || []).filter(x => x.venue === "TopstepX").map(x => P(`${x.symbol} · ${x.best.strategy}`, `OOS ${x.out_of_sample_pct >= 0 ? "+" : ""}${x.out_of_sample_pct}%`, x.out_of_sample_pct >= 0 ? "#3ddc97" : "#ff5d6c"));
@@ -652,9 +632,11 @@ function renderOffice() {
   const id = officeDept; if (!id) return;
   const d = DEPTS[id], el = document.getElementById("office");
   const heads = d.members.map(m => ({ ...TEAM[m], id:m, color:hex(TEAM[m].color), task:headTask(m) }));
-  const workers = workersOf(id).map(w => ({ ...w, color:w.color || "#c8c2f0", look:w.look || { screen:"lines" }, task:w.task || "Waiting for a task" }));
+  const workers = workersOf(id).map(w => ({ ...w, color:w.color || "#c8c2f0", look:w.look || { screen:"lines" },
+    task:(state.agents || {})[w.id]?.task || w.task || "Waiting for a task", output:(state.agents || {})[w.id]?.last_output }));
   const people = [...heads, ...workers];
-  const open = Math.max(8 - people.length, 0) || (people.length % 4 ? 4 - people.length % 4 : 0);
+  const onFloor = workers.length ? workers : heads;          // heads run the team; workers fill the desks
+  const open = onFloor.length % 4 ? 4 - onFloor.length % 4 : (onFloor.length ? 0 : 4);
   const empties = Array.from({ length:open }, () => ({ name:"Open desk", task:"Add an agent in data/org.json", color:"rgba(255,255,255,.35)", empty:true }));
   const memberIds = deptMembers(id);
   const appr = (state.approvals || []).filter(x => id === "manager" || memberIds.has(x.agent));
@@ -665,20 +647,22 @@ function renderOffice() {
     <div class="o-head">
       <button class="o-back" onclick="window.closeOffice()">← Back to island</button>
       <h2 style="color:${hex(d.color)}">${d.title}</h2>
+      ${heads.length ? `<span class="o-mono">Run by ${heads.map(h => `<b style="color:${h.color}">${esc(h.name)}</b>`).join(" & ")}</span>` : ""}
       <span class="o-mono online"><b>●</b> ${people.length} online</span>
     </div>
     <div class="o-layout">
       <div class="o-card"><div class="o-mono" style="margin-bottom:10px">Agent team</div><div class="o-team">
         ${people.map((a, i) => `<div class="o-agent" style="--c:${a.color}"><svg class="ava" viewBox="20 14 60 60">${avatarSVG(a.color, a.look)}</svg>
           <div style="min-width:0;flex:1"><div class="nm">${esc(a.name)}${i < heads.length ? ' <span style="color:#ffd36b">★</span>' : ""}</div>
-          <div class="tk">${esc(a.task)}</div><div class="bar"></div></div><div class="rl">${esc(i < heads.length ? "Head" : (a.role || "Agent"))}</div></div>`).join("")}
+          <div class="tk">${esc(a.task)}</div><div class="bar"></div></div><div class="rl">${esc(i < heads.length ? "Head" : (a.role || "Agent"))}</div></div>
+          ${a.about ? `<div class="o-about" title="${esc(a.output || "")}">${esc(a.about)}</div>` : ""}`).join("")}
         ${empties.slice(0, 2).map(() => `<div class="o-agent empty"><div style="flex:1"><div class="nm">+ Hire an agent</div><div class="tk">add it to data/org.json</div></div></div>`).join("")}
       </div></div>
       <div>
         <div class="o-stats">${deptStats(id).map((s, i) => `<div class="o-card o-stat"><div class="o-mono">${esc(s.k)}</div><div class="v">${esc(s.v)}</div><div class="d">${esc(s.d)}</div>${spark(s.c, i + 1)}</div>`).join("")}</div>
-        <div class="o-mono">${id === "trading" ? "TopstepX · backtests · signals" : id === "studio" ? "Content pipeline" : id === "finance" ? "Spending by category" : id === "manager" ? "Departments" : "Content pipeline"}</div>
+        <div class="o-mono">${id === "trading" ? "TopstepX · backtests · signals" : id === "finance" ? "Spending by category" : id === "manager" ? "Departments" : "Content pipeline"}</div>
         <div class="o-pipe">${pipe.length ? pipe.map(p => `<div class="o-pc" style="--c:${p.c}"><div class="k">${esc(p.k)}</div><div class="n">${esc(p.n)}</div></div>`).join("") : '<div class="o-note">Nothing yet. Run <code>python run.py cycle</code>.</div>'}</div>
-        <div class="o-floor">${people.map((a, i) => deskHTML(a, i < heads.length)).join("")}${empties.map(e => deskHTML(e, false)).join("")}</div>
+        <div class="o-floor">${onFloor.map(a => deskHTML(a, !workers.length)).join("")}${empties.map(e => deskHTML(e, false)).join("")}</div>
       </div>
       <div class="o-right">
         <div class="o-card"><div class="o-mono">Needs your OK <span class="o-badge">${pending.length}</span></div>

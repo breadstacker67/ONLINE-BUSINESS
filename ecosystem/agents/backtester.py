@@ -71,10 +71,27 @@ class BacktestAgent(Agent):
         elif not topstepx.configured():
             self.log("TopstepX not connected (add PROJECTX_USERNAME / PROJECTX_API_KEY to .env)")
 
+        futures_rows = []
+        lab_cfg = settings.get("futures_lab")
+        if lab_cfg:
+            from ..backtest import lab
+            for source in (lab_cfg.get("source"), lab_cfg.get("fallback_source")):
+                if not source:
+                    continue
+                try:
+                    futures_rows = lab.run_lab(lab_cfg, source=source, out=out / "futures")
+                    break
+                except Exception as exc:
+                    self.log(f"Futures lab: {source} unavailable ({exc})")
+            for r in futures_rows:
+                self.log(f"{r['setup']} on {r['data']}: {r['trades']} trades, {r['win_rate']}% wins, "
+                         f"net ${r['net']:,.0f}, Topstep check {r['topstep']['status']}")
+
         for row in table:
             row.pop("_spec", None)
         (out / "results.json").write_text(json.dumps(table, indent=2, default=str))
         (config.RUNTIME / "approved_strategies.json").write_text(json.dumps(approved, indent=2))
         self.report(status=f"{sum(r['approved_for_trading'] for r in table)}/{len(table)} passed",
-                    results=table, topstepx={"connected": bool(accounts), "accounts": accounts})
-        return {"results": table, "approved": approved, "topstepx_accounts": accounts}
+                    results=table, futures=futures_rows,
+                    topstepx={"connected": bool(accounts), "accounts": accounts})
+        return {"results": table, "approved": approved, "topstepx_accounts": accounts, "futures": futures_rows}

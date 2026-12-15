@@ -1,0 +1,175 @@
+// ICT Silver Bullet · MNQ · Backtesting Lab (AI ecosystem)
+// Same rules as ecosystem/backtest/ict.py SilverBullet. Research only: run it in the Strategy Tester.
+//
+// 1. Liquidity = high/low of the reference window (default 9:30-10:00 New York).
+// 2. In the Silver Bullet window (default 10:00-11:00) price sweeps that high or low.
+// 3. After the sweep, a fair value gap forms the other way (bearish FVG: high < low[2]; bullish FVG: low > high[2]).
+// 4. Limit entry at the FVG's near edge, valid until the window ends. Stop beyond the sweep extreme + buffer.
+//    Target = RR x risk. One order at a time. Stop after the first win of the day. Flat by 3:55 PM ET.
+//
+// How to use: open an MNQ1! (or NQ1!) 5-minute chart, add this strategy, then open the Strategy Tester.
+// Scroll the chart back (or use Deep Backtesting on paid plans) to test more history.
+
+//@version=6
+strategy("ICT Silver Bullet · MNQ (Backtesting Lab)", shorttitle = "Silver Bullet", overlay = true,
+     initial_capital = 50000, default_qty_type = strategy.fixed, default_qty_value = 1,
+     commission_type = strategy.commission.cash_per_contract, commission_value = 0.62,
+     slippage = 1, pyramiding = 0, process_orders_on_close = false)
+
+const string TZ = "America/New_York"
+
+// ── Inputs
+grpT = "Time (New York)"
+refSess   = input.session("0930-1000", "Liquidity reference window", group = grpT)
+sbSess    = input.session("1000-1100", "Silver Bullet window", group = grpT)
+flatAt    = input.int(1555, "Flatten at (HHMM)", minval = 0, maxval = 2359, group = grpT)
+
+grpR = "Trade rules"
+rr          = input.float(2.0, "Reward : risk", minval = 0.5, step = 0.25, group = grpR)
+bufTicks    = input.int(2, "Stop buffer (ticks)", minval = 0, group = grpR)
+minGapTicks = input.int(1, "Min FVG size (ticks)", minval = 1, group = grpR)
+maxRiskPts  = input.float(0.0, "Max risk (points, 0 = off)", minval = 0, group = grpR)
+stopAfterWin = input.bool(true, "Stop after first win of the day", group = grpR)
+maxTrades   = input.int(2, "Max trades per day", minval = 1, group = grpR)
+dailyLoss   = input.float(0.0, "Daily loss limit $ (0 = off)", minval = 0, group = grpR)
+
+grpA = "Topstep-style account check"
+mll        = input.float(2000, "Max loss limit $ (trailing, end of day)", group = grpA)
+target     = input.float(3000, "Profit target $", group = grpA)
+consistPct = input.float(50, "Consistency: best day under % of profit (0 = off)", group = grpA)
+
+// ── Clock
+nyDay   = dayofmonth(time, TZ)
+newDay  = nyDay != nyDay[1]
+inRef   = not na(time(timeframe.period, refSess, TZ))
+inSb    = not na(time(timeframe.period, sbSess, TZ))
+closeHM = hour(time_close, TZ) * 100 + minute(time_close, TZ)
+openHM  = hour(time, TZ) * 100 + minute(time, TZ)
+flatNow = closeHM >= flatAt and openHM < 1700   // the next bar opens at/after the flatten time
+
+// ── Daily state
+var float refHigh   = na
+var float refLow    = na
+var float sweptHigh = na
+var float sweptLow  = na
+var bool  wonToday  = false
+var bool  pending   = false
+var int   closedAtDayStart = 0
+var float netAtDayStart    = 0.0
+var int   seenClosed       = 0
+
+// account check state
+var float highEod   = strategy.initial_capital
+var float floorBal  = strategy.initial_capital - mll
+var float bestDay   = 0.0
+var string acctStatus = "not yet"
+var string acctDay    = ""
+
+if newDay
+    // close out yesterday for the account check
+    bal    = strategy.initial_capital + strategy.netprofit
+    dayPnl = strategy.netprofit - netAtDayStart
+    bestDay := math.max(bestDay, dayPnl)
+    if acctStatus == "not yet"
+        if bal <= floorBal
+            acctStatus := "FAILED"
+            acctDay    := str.format_time(time[1], "yyyy-MM-dd", TZ)
+        else
+            highEod  := math.max(highEod, bal)
+            floorBal := math.min(strategy.initial_capital, highEod - mll)
+            profit = bal - strategy.initial_capital
+            if profit >= target and (consistPct == 0 or bestDay <= profit * consistPct / 100)
+                acctStatus := "PASSED"
+                acctDay    := str.format_time(time[1], "yyyy-MM-dd", TZ)
+    refHigh   := na
+    refLow    := na
+    sweptHigh := na
+    sweptLow  := na
+    wonToday  := false
+    closedAtDayStart := strategy.closedtrades
+    netAtDayStart    := strategy.netprofit
+
+// first win of the day?
+if strategy.closedtrades > seenClosed
+    for i = seenClosed to strategy.closedtrades - 1
+        if strategy.closedtrades.profit(i) > 0 and i >= closedAtDayStart
+            wonToday := true
+    seenClosed := strategy.closedtrades
+
+// ── Liquidity and sweeps
+if inRef
+    refHigh := na(refHigh) ? high : math.max(refHigh, high)
+    refLow  := na(refLow) ? low : math.min(refLow, low)
+
+if inSb
+    if not na(refHigh) and high > refHigh
+        sweptHigh := na(sweptHigh) ? high : math.max(sweptHigh, high)
+    if not na(refLow) and low < refLow
+        sweptLow := na(sweptLow) ? low : math.min(sweptLow, low)
+
+// ── Fair value gaps after a sweep
+minGap  = minGapTicks * syminfo.mintick
+buf     = bufTicks * syminfo.mintick
+bearFvg = inSb and not na(sweptHigh) and low[2] - high >= minGap
+bullFvg = inSb and not na(sweptLow) and low - high[2] >= minGap
+
+if strategy.position_size != 0
+    pending := false
+
+tradesToday = strategy.closedtrades - closedAtDayStart + strategy.opentrades
+lossHit     = dailyLoss > 0 and strategy.netprofit - netAtDayStart <= -dailyLoss
+canTrade    = strategy.position_size == 0 and not pending and tradesToday < maxTrades and not (stopAfterWin and wonToday) and not lossHit and not flatNow
+
+if canTrade and bearFvg
+    entry = high
+    stop  = sweptHigh + buf
+    risk  = stop - entry
+    if risk > 0 and (maxRiskPts == 0 or risk <= maxRiskPts)
+        strategy.entry("SB Short", strategy.short, limit = entry)
+        strategy.exit("SB Short exit", "SB Short", stop = stop, limit = entry - rr * risk)
+        pending := true
+else if canTrade and bullFvg
+    entry = low
+    stop  = sweptLow - buf
+    risk  = entry - stop
+    if risk > 0 and (maxRiskPts == 0 or risk <= maxRiskPts)
+        strategy.entry("SB Long", strategy.long, limit = entry)
+        strategy.exit("SB Long exit", "SB Long", stop = stop, limit = entry + rr * risk)
+        pending := true
+
+// window over: cancel a limit that never filled
+if inSb[1] and not inSb
+    strategy.cancel("SB Short")
+    strategy.cancel("SB Long")
+    pending := false
+
+if flatNow and strategy.position_size != 0
+    strategy.close_all(comment = "Flat by close")
+
+// ── Drawing
+plot(refHigh, "Reference high", color.new(color.aqua, 0), 1, plot.style_linebr)
+plot(refLow, "Reference low", color.new(color.fuchsia, 0), 1, plot.style_linebr)
+bgcolor(inSb ? color.new(color.yellow, 92) : na, title = "Silver Bullet window")
+plotshape(bearFvg, "Bearish FVG", shape.triangledown, location.abovebar, color.new(color.red, 0), size = size.tiny)
+plotshape(bullFvg, "Bullish FVG", shape.triangleup, location.belowbar, color.new(color.lime, 0), size = size.tiny)
+
+// ── Summary table
+var table t = table.new(position.top_right, 2, 6, bgcolor = color.new(color.black, 20), border_width = 1)
+if barstate.islast
+    wins = 0
+    for i = 0 to strategy.closedtrades - 1
+        if strategy.closedtrades.profit(i) > 0
+            wins += 1
+    wr = strategy.closedtrades > 0 ? 100.0 * wins / strategy.closedtrades : 0.0
+    table.cell(t, 0, 0, "Silver Bullet", text_color = color.white)
+    table.cell(t, 1, 0, syminfo.ticker, text_color = color.white)
+    table.cell(t, 0, 1, "Trades", text_color = color.white)
+    table.cell(t, 1, 1, str.tostring(strategy.closedtrades), text_color = color.white)
+    table.cell(t, 0, 2, "Win rate", text_color = color.white)
+    table.cell(t, 1, 2, str.tostring(wr, "#.0") + "%", text_color = color.white)
+    table.cell(t, 0, 3, "Net $", text_color = color.white)
+    table.cell(t, 1, 3, str.tostring(strategy.netprofit, "#,###.00"), text_color = strategy.netprofit >= 0 ? color.lime : color.red)
+    table.cell(t, 0, 4, "Max drawdown $", text_color = color.white)
+    table.cell(t, 1, 4, str.tostring(strategy.max_drawdown, "#,###.00"), text_color = color.white)
+    table.cell(t, 0, 5, "Topstep check", text_color = color.white)
+    table.cell(t, 1, 5, acctStatus + (acctDay != "" ? " " + acctDay : ""), text_color = acctStatus == "PASSED" ? color.lime : acctStatus == "FAILED" ? color.red : color.yellow)

@@ -2,9 +2,10 @@
 // Research only: run it in the Strategy Tester. Never connect a broker to it.
 //
 // Rules (tested in Python on 1-minute NQ, Jan 2020 to Nov 2026; tuned on 2020 to mid-2024, checked on Jul 2024 to Nov 2026):
-// 1. At the decision time (default 10:30 New York), measure the move since the 9:30 open.
+// All times are Pacific (PT). The regular session is 6:30 AM to 1:00 PM PT.
+// 1. At the decision time (default 7:30 AM PT), measure the move since the 6:30 AM open.
 // 2. If that move is at least `Min move` x the average regular-session range of the last N days, enter in its direction.
-// 3. Stop at the 9:30 open. Optional target in R (0 = none). Flat by 3:55 PM ET or the session's last bar.
+// 3. Stop at the 6:30 AM open. Optional target in R (0 = none). Flat by 12:55 PM PT or the session's last bar.
 // Python result (unseen period, 1 MNQ): about +$5k over 29 months, PF about 1.25, about 6 trades a month.
 
 //@version=6
@@ -13,15 +14,15 @@ strategy("First-hour momentum · MNQ (Backtesting Lab)", shorttitle = "FH Moment
      commission_type = strategy.commission.cash_per_contract, commission_value = 0.62,
      slippage = 1, pyramiding = 0, margin_long = 0, margin_short = 0)
 
-const string TZ = "America/New_York"
+const string TZ = "America/Los_Angeles"   // all times are Pacific (PT)
 
-decideAt = input.int(1030, "Decision time (HHMM, New York)", minval = 935, maxval = 1500)
+decideAt = input.int(730, "Decision time (HHMM, Pacific)", minval = 635, maxval = 1200)
 minMove  = input.float(0.4, "Min move (x average daily range)", minval = 0.05, step = 0.05)
 lookback = input.int(20, "Average range over N days", minval = 5)
 rrTarget = input.float(0.0, "Target in R (0 = hold to close)", minval = 0, step = 0.5)
-flatAt   = input.int(1555, "Flatten at (HHMM)", minval = 0, maxval = 2359)
+flatAt   = input.int(1255, "Flatten at (HHMM, Pacific)", minval = 0, maxval = 2359)
 
-rth      = not na(time(timeframe.period, "0930-1600", TZ))
+rth      = not na(time(timeframe.period, "0630-1300", TZ))   // regular session, 6:30 AM to 1:00 PM PT
 openHM   = hour(time, TZ) * 100 + minute(time, TZ)
 closeHM  = hour(time_close, TZ) * 100 + minute(time_close, TZ)
 rthStart = rth and not rth[1]
@@ -64,5 +65,5 @@ lastBar = rth and (closeHM >= flatAt or session.islastbar_regular)
 if lastBar and strategy.position_size != 0
     strategy.close_all(comment = "Flat by close", immediately = true)
 
-plot(rth ? dayOpen : na, "9:30 open", color.new(color.orange, 0), 1, plot.style_linebr)
+plot(rth ? dayOpen : na, "6:30 AM PT open", color.new(color.orange, 0), 1, plot.style_linebr)
 bgcolor(decide ? color.new(color.blue, 80) : na, title = "Decision bar")

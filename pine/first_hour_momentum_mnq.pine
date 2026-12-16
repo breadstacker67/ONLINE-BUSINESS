@@ -46,7 +46,10 @@ else if rth
     dayHigh := math.max(dayHigh, high)
     dayLow  := math.min(dayLow, low)
 
-avgRange = array.size(ranges) >= math.min(10, lookback) ? array.avg(ranges) : na
+// Average regular-session range of the previous N days, from daily RTH bars so it works from the first chart bar.
+rthTicker = ticker.modify(syminfo.tickerid, session.regular)
+dailyAvg  = request.security(rthTicker, "D", ta.sma(high - low, lookback)[1], lookahead = barmerge.lookahead_on)
+avgRange  = not na(dailyAvg) ? dailyAvg : array.size(ranges) >= math.min(10, lookback) ? array.avg(ranges) : na
 decide   = rth and closeHM == decideAt and not traded and not na(avgRange)
 move     = close - dayOpen
 

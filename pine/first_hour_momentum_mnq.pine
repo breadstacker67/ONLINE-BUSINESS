@@ -1,0 +1,68 @@
+// First-hour momentum · MNQ · Backtesting Lab (AI ecosystem)
+// Research only: run it in the Strategy Tester. Never connect a broker to it.
+//
+// Rules (tested in Python on 1-minute NQ, Jan 2020 to Nov 2026; tuned on 2020 to mid-2024, checked on Jul 2024 to Nov 2026):
+// 1. At the decision time (default 10:30 New York), measure the move since the 9:30 open.
+// 2. If that move is at least `Min move` x the average regular-session range of the last N days, enter in its direction.
+// 3. Stop at the 9:30 open. Optional target in R (0 = none). Flat by 3:55 PM ET or the session's last bar.
+// Python result (unseen period, 1 MNQ): about +$5k over 29 months, PF about 1.25, about 6 trades a month.
+
+//@version=6
+strategy("First-hour momentum · MNQ (Backtesting Lab)", shorttitle = "FH Momentum", overlay = true,
+     initial_capital = 50000, default_qty_type = strategy.fixed, default_qty_value = 1,
+     commission_type = strategy.commission.cash_per_contract, commission_value = 0.62,
+     slippage = 1, pyramiding = 0, margin_long = 0, margin_short = 0)
+
+const string TZ = "America/New_York"
+
+decideAt = input.int(1030, "Decision time (HHMM, New York)", minval = 935, maxval = 1500)
+minMove  = input.float(0.4, "Min move (x average daily range)", minval = 0.05, step = 0.05)
+lookback = input.int(20, "Average range over N days", minval = 5)
+rrTarget = input.float(0.0, "Target in R (0 = hold to close)", minval = 0, step = 0.5)
+flatAt   = input.int(1555, "Flatten at (HHMM)", minval = 0, maxval = 2359)
+
+rth      = not na(time(timeframe.period, "0930-1600", TZ))
+openHM   = hour(time, TZ) * 100 + minute(time, TZ)
+closeHM  = hour(time_close, TZ) * 100 + minute(time_close, TZ)
+rthStart = rth and not rth[1]
+
+var float dayOpen = na
+var float dayHigh = na
+var float dayLow  = na
+var bool  traded  = false
+var array<float> ranges = array.new_float()
+
+if rthStart
+    if not na(dayHigh)
+        array.push(ranges, dayHigh - dayLow)
+        if array.size(ranges) > lookback
+            array.shift(ranges)
+    dayOpen := open
+    dayHigh := high
+    dayLow  := low
+    traded  := false
+else if rth
+    dayHigh := math.max(dayHigh, high)
+    dayLow  := math.min(dayLow, low)
+
+avgRange = array.size(ranges) >= math.min(10, lookback) ? array.avg(ranges) : na
+decide   = rth and closeHM == decideAt and not traded and not na(avgRange)
+move     = close - dayOpen
+
+if decide
+    traded := true
+    if math.abs(move) >= minMove * avgRange
+        risk = math.abs(close - dayOpen)
+        if move > 0
+            strategy.entry("FH Long", strategy.long)
+            strategy.exit("FH Long exit", "FH Long", stop = dayOpen, limit = rrTarget > 0 ? close + rrTarget * risk : na)
+        else
+            strategy.entry("FH Short", strategy.short)
+            strategy.exit("FH Short exit", "FH Short", stop = dayOpen, limit = rrTarget > 0 ? close - rrTarget * risk : na)
+
+lastBar = rth and (closeHM >= flatAt or session.islastbar_regular)
+if lastBar and strategy.position_size != 0
+    strategy.close_all(comment = "Flat by close", immediately = true)
+
+plot(rth ? dayOpen : na, "9:30 open", color.new(color.orange, 0), 1, plot.style_linebr)
+bgcolor(decide ? color.new(color.blue, 80) : na, title = "Decision bar")

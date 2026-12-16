@@ -46,10 +46,28 @@ else if rth
     dayHigh := math.max(dayHigh, high)
     dayLow  := math.min(dayLow, low)
 
-// Average regular-session range of the previous N days, from daily RTH bars so it works from the first chart bar.
-rthTicker = ticker.modify(syminfo.tickerid, session.regular)
-dailyAvg  = request.security(rthTicker, "D", ta.sma(high - low, lookback)[1], lookahead = barmerge.lookahead_on)
-avgRange  = not na(dailyAvg) ? dailyAvg : array.size(ranges) >= math.min(10, lookback) ? array.avg(ranges) : na
+// Average regular-session range of the previous N days, worked out on 30-minute bars (which reach back further
+// than the chart's 5-minute history), so the strategy can trade from the first day on the chart.
+rthAvgRange() =>
+    var array<float> rs = array.new_float()
+    var float h = na
+    var float l = na
+    inR   = not na(time(timeframe.period, "0630-1300", TZ))
+    first = inR and not inR[1]
+    if first
+        if not na(h)
+            array.push(rs, h - l)
+            if array.size(rs) > lookback
+                array.shift(rs)
+        h := high
+        l := low
+    else if inR
+        h := math.max(h, high)
+        l := math.min(l, low)
+    array.size(rs) >= math.min(10, lookback) ? array.avg(rs) : na
+
+htfAvg   = request.security(syminfo.tickerid, "30", rthAvgRange())
+avgRange = not na(htfAvg) ? htfAvg : array.size(ranges) >= math.min(10, lookback) ? array.avg(ranges) : na
 decide   = rth and closeHM == decideAt and not traded and not na(avgRange)
 move     = close - dayOpen
 

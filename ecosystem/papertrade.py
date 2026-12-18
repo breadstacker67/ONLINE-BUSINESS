@@ -37,6 +37,7 @@ from .backtest.futures import SPECS, split_days
 from .backtest.ict import SilverBullet
 from .backtest.setup_a import SetupA
 from .backtest.setup_a import backtest as setup_a_backtest
+from .backtest.setup_a import avg_rth as setup_a_avg
 from .backtest.setup_a import split_days as setup_a_split
 
 NY = ZoneInfo("America/New_York")
@@ -66,7 +67,9 @@ DEFAULTS = {
     # j's ICT playbook Setup A (best out-of-sample config from the Dec 17 backtest on NQ 1m 2020-2026)
     "setup_a": {"symbol": "MNQ", "window": ["09:30", "10:15"], "flat_by": "10:30", "max_leg_bars": 30,
                 "inversion_within": 15, "disp_mult": 2.0, "clean_min": 0.6, "stop_ticks": 2, "rr": 1.0,
-                "be_at_r": 1.0, "fail_exit": True, "max_contracts": 2, "risk_cap": 400.0, "daily_stop": 400.0,
+                "partial_at_r": 0.5, "partial_frac": 0.5, "fail_exit": True, "min_contracts": 2,
+                "max_contracts": 20, "target_dollars": 150.0, "risk_cap": 400.0, "daily_stop": 400.0,
+                "premarket_min": 0.3, "overnight_min": 0.5, "range_days": 20,
                 "max_trades": 5, "stop_when_green": True},
 }
 
@@ -207,8 +210,10 @@ def summary() -> dict:
         a = cfg["setup_a"]
         rules = (f"ICT Setup A (your playbook) · {a['symbol']} · entries {a['window'][0]}-{a['window'][1]} ET "
                  f"(6:30-7:15 AM PT) · sweep of PDH/PDL, Asia, London or pre-market, leg ≤{a['max_leg_bars']} bars, "
-                 f"inversion with a body ≥{a['disp_mult']:g}x average · stop beyond the leg · 1:{a['rr']:g} target · "
-                 f"2 MNQ if the stop is ≤100 pts, else 1 · flat {a['flat_by']} ET · done once green, "
+                 f"inversion with a body ≥{a['disp_mult']:g}x average · only when pre-market ≥{a['premarket_min']:g}x and "
+                 f"overnight ≥{a['overnight_min']:g}x the 20-day RTH range · stop beyond the leg · half off at "
+                 f"{a['partial_at_r']:g}R, stop to breakeven, rest at {a['rr']:g}R · size so 1R ≥ ${a['target_dollars']:.0f} "
+                 f"(min {a['min_contracts']} MNQ, risk ≤ ${a['risk_cap']:.0f}) · flat {a['flat_by']} ET · done once green, "
                  f"max {a['max_trades']} trades, -${a['daily_stop']:.0f}/day")
         title = "ICT Setup A"
     else:
@@ -676,6 +681,32 @@ class SetupABot(Bot):
             self.message = f"Practice account: {self.setup.name} on {self.symbol}, 09:30-10:15 ET entries."
         self.save()
 
+    # ----- the 20-day average RTH range for the pre-market / overnight filter -----
+    def _avg_by_day(self, now) -> dict[str, float]:
+        """NY date -> average 09:30-16:00 range of the 20 regular sessions before it (refreshed daily)."""
+        key = now.strftime("%Y-%m-%d")
+        if getattr(self, "_avg_day", None) == key:
+            return self._avg_cache
+        if self.bars_fn:
+            rows = self.bars_fn(self.symbol, True)
+        elif self.broker:
+            rows = self.broker.bars(self.symbol, "5m", limit=9000)
+        else:
+            rows = data.download_yahoo(f"{self.symbol}=F", "60d", "5m")
+        days = setup_a_split(rows)
+        out = {}
+        for k, d in enumerate(days):
+            avg = setup_a_avg(days[:k], self.setup.range_days)
+            if avg:
+                out[str(d[0]["time"].astimezone(NY).date())] = avg
+        if key not in out:       # today has no bars in this history yet
+            prior = [d for d in days if str(d[0]["time"].astimezone(NY).date()) < key]
+            avg = setup_a_avg(prior, self.setup.range_days)
+            if avg:
+                out[key] = avg
+        self._avg_day, self._avg_cache = key, out
+        return out
+
     # ----- shadow: the backtest on delayed Yahoo 1m bars -----
     def _shadow_a(self) -> None:
         now = now_ny(self.clock)
@@ -691,7 +722,7 @@ class SetupABot(Bot):
                 self.cache[self.symbol] = [b for b in rows if b["time"] + timedelta(minutes=1) <= now]
                 self.cache_at[self.symbol] = now
             bars = self.cache[self.symbol]
-        for t in setup_a_backtest(bars, self.setup):
+        for t in setup_a_backtest(bars, self.setup, self._avg_by_day(now)):
             if t["day"] < since:
                 continue
             still = t["still_open"]
@@ -745,6 +776,13 @@ class SetupABot(Bot):
                 a["done_logged"] = True
                 log_event("risk", f"Done for today: {a['trades']} trades, day P&L ${a['day_pnl']:,.2f}.")
             return
+        if "filter" not in a:
+            a["filter"] = S.day_filter(prev, day, self._avg_by_day(now).get(now.strftime("%Y-%m-%d")))
+            log_event("skip" if a["filter"] else "plan", f"{self.symbol} Setup A: "
+                      + (f"no trades today ({a['filter']})." if a["filter"] else
+                         "pre-market and overnight ranges pass the filter; watching 9:30-10:15 ET."))
+        if a["filter"]:
+            return
         levels = S.levels(prev, day)
         after = a.get("after") or ""
         start = next((i for i, b in enumerate(day) if b["time"].astimezone(NY).isoformat() > after), len(day))
@@ -780,6 +818,20 @@ class SetupABot(Bot):
         log_event("order", msg)
         notify.push("Paper trade: Setup A entry", msg)
 
+    def _place_exits(self, cid, side, n, half, stop, tp1, target) -> dict:
+        """Two stops (one per leg) so a partial fill never leaves an oversized stop, plus the two targets."""
+        ids = {"stop_a": None, "stop_b": None, "tp1": None, "tp2": None}
+        if half:
+            ids["stop_a"] = self.broker.place(cid, -side, "stop", half, stop)
+            ids["tp1"] = self.broker.place(cid, -side, "limit", half, tp1)
+        ids["stop_b"] = self.broker.place(cid, -side, "stop", n - half, stop)
+        ids["tp2"] = self.broker.place(cid, -side, "limit", n - half, target)
+        return ids
+
+    def _cancel_exits(self, p) -> None:
+        for k in ("stop_a", "stop_b", "tp1", "tp2"):
+            self._try_cancel(p.get(k))
+
     def _manage_a(self, a, day, now, orders) -> None:
         S, cid = self.setup, self._contract(self.symbol)
         e = a.get("entry")
@@ -795,24 +847,24 @@ class SetupABot(Bot):
                     log_event("error", f"{self.symbol}: filled at {entry}, already past the stop. Closed.")
                     a["entry"] = None
                     return
+                n, half = e["n"], S.partial_size(e["n"])
                 target = _round_tick(entry + e["side"] * S.rr * risk)
-                stop_id = tp_id = None
+                tp1 = _round_tick(entry + e["side"] * S.partial_r * risk) if S.partial_r else None
+                ids, orphan = {}, False
                 try:
-                    stop_id = self.broker.place(cid, -e["side"], "stop", e["n"], e["stop"])
-                    tp_id = self.broker.place(cid, -e["side"], "limit", e["n"], target)
+                    ids = self._place_exits(cid, e["side"], n, half, e["stop"], tp1, target)
                 except topstepx.TopstepXError as exc:
-                    log_event("error", f"{self.symbol}: could not place stop/target ({exc}). Closing.")
-                    for oid in (stop_id, tp_id):
-                        self._try_cancel(oid)
-                    self._try_close(cid)
+                    log_event("error", f"{self.symbol}: could not place stop/targets ({exc}). Closing.")
+                    orphan = True
                 a["position"] = {"trade": e["trade"], "side": e["side"], "entry": entry, "stop": e["stop"],
-                                 "target": target, "risk": risk, "ce": e["ce"], "n": e["n"], "stop_order": stop_id,
-                                 "tp_order": tp_id, "since": now.isoformat(), "entry_order": e["order"],
-                                 "be": False, "orphan": not (stop_id and tp_id)}
+                                 "target": target, "tp1_px": tp1, "risk": risk, "ce": e["ce"], "n": n, "half": half,
+                                 "left": n, "legs": [], **{k: ids.get(k) for k in ("stop_a", "stop_b", "tp1", "tp2")},
+                                 "since": now.isoformat(), "entry_order": e["order"], "be": False, "orphan": orphan}
                 a["entry"] = None
                 upsert_trade({"id": e["trade"], "status": "open", "entry": entry, "target": target,
                               "entry_time": now.strftime("%Y-%m-%d %H:%M")})
-                msg = f"{self.symbol}: filled {e['n']} at {entry}, stop {e['stop']}, target {target} (1:{S.rr:g})"
+                msg = (f"{self.symbol}: filled {n} at {entry}, stop {e['stop']}"
+                       + (f", {half} off at {tp1} (0.5R)" if half else "") + f", target {target} (1R)")
                 log_event("fill", msg)
                 notify.push("Paper trade: filled", msg)
             elif st in ("cancelled", "expired", "rejected"):
@@ -829,36 +881,58 @@ class SetupABot(Bot):
             return
         last = day[-1] if day else None
         if p.get("orphan"):
+            self._cancel_exits(p)
+            self._try_close(cid)
             return self._close_a(a, "closed: stop/target could not be placed", last and last["close"])
-        so, to = orders.get(p["stop_order"], {}), orders.get(p["tp_order"], {})
-        if so.get("status_name") == "filled":
-            self._try_cancel(p["tp_order"])
-            return self._close_a(a, "breakeven" if p["be"] else "stop", float(so.get("filledPrice") or p["stop"]))
-        if to.get("status_name") == "filled":
-            self._try_cancel(p["stop_order"])
-            return self._close_a(a, "target", float(to.get("filledPrice") or p["target"]))
+        filled = lambda k: p.get(k) and orders.get(p[k], {}).get("status_name") == "filled"
+        px = lambda k, d: float(orders[p[k]].get("filledPrice") or d)
+        if filled("stop_a") or filled("stop_b"):
+            k = "stop_b" if filled("stop_b") else "stop_a"
+            self._cancel_exits(p)
+            self._try_close(cid)            # whatever is left (normally nothing)
+            return self._close_a(a, "breakeven" if p["be"] else "stop", px(k, p["stop"]))
+        if p["half"] and not p["be"] and filled("tp1"):
+            p["legs"].append([p["half"], px("tp1", p["tp1_px"])])
+            p["left"] = p["n"] - p["half"]
+            self._try_cancel(p["stop_a"])
+            self._try_cancel(p["stop_b"])
+            p["stop_a"] = None
+            try:
+                p["stop_b"] = self.broker.place(cid, -p["side"], "stop", p["left"], _round_tick(p["entry"]))
+                p.update(stop=_round_tick(p["entry"]), be=True)
+                log_event("order", f"{self.symbol}: {p['half']} off at {p['legs'][0][1]} (0.5R), "
+                                   f"stop on the last {p['left']} moved to breakeven {p['entry']}.")
+            except topstepx.TopstepXError as exc:
+                log_event("error", f"could not move the stop to breakeven ({exc}); closing the rest.")
+                self._try_cancel(p["tp2"])
+                self._try_close(cid)
+                return self._close_a(a, "half at 0.5R, rest closed (stop move failed)", last and last["close"])
+            upsert_trade({"id": p["trade"], "stop": p["stop"], "why": "half off at 0.5R"})
+        if filled("tp2"):
+            self._cancel_exits(p)
+            self._try_close(cid)
+            return self._close_a(a, ("half at 0.5R, rest " if p["legs"] else "") + "target", px("tp2", p["target"]))
         flat = now >= now.replace(hour=S.flat_by[0], minute=S.flat_by[1], second=0, microsecond=0)
         since = datetime.fromisoformat(p["since"])
         closed_after = [b for b in day if b["time"] >= since.replace(second=0, microsecond=0)]
         fail = S.fail_exit and closed_after and (
             closed_after[-1]["close"] < p["ce"] if p["side"] > 0 else closed_after[-1]["close"] > p["ce"])
+        pre = "half at 0.5R, rest " if p["legs"] else ""
         if flat or fail or p["since"][:10] < now.strftime("%Y-%m-%d"):
-            self._try_cancel(p["stop_order"])
-            self._try_cancel(p["tp_order"])
+            self._cancel_exits(p)
             self._try_close(cid)
-            return self._close_a(a, "fail exit (CE)" if fail and not flat else "flat 10:30", last and last["close"])
+            return self._close_a(a, pre + ("fail exit (CE)" if fail and not flat else "flat 10:30"), last and last["close"])
         if cid not in self.broker.positions():
-            self._try_cancel(p["stop_order"])
-            self._try_cancel(p["tp_order"])
-            return self._close_a(a, "closed outside the bot", last and last["close"])
-        # breakeven once price has gone be_at_r R our way (only matters when the target is beyond it)
-        if S.be and S.be < S.rr and not p["be"] and closed_after:
+            self._cancel_exits(p)
+            return self._close_a(a, pre + "closed outside the bot", last and last["close"])
+        # 1 contract (no partial): stop to breakeven once price reaches the partial level
+        if not p["half"] and S.partial_r and not p["be"] and closed_after:
             fav = max((b["high"] - p["entry"]) if p["side"] > 0 else (p["entry"] - b["low"]) for b in closed_after)
-            if fav >= S.be * p["risk"]:
+            if fav >= S.partial_r * p["risk"]:
                 try:
-                    new_id = self.broker.place(cid, -p["side"], "stop", p["n"], _round_tick(p["entry"]))
-                    self._try_cancel(p["stop_order"])
-                    p.update(stop_order=new_id, stop=_round_tick(p["entry"]), be=True)
+                    new_id = self.broker.place(cid, -p["side"], "stop", p["left"], _round_tick(p["entry"]))
+                    self._try_cancel(p["stop_b"])
+                    p.update(stop_b=new_id, stop=_round_tick(p["entry"]), be=True)
                     log_event("order", f"{self.symbol}: stop moved to breakeven {p['entry']}.")
                 except topstepx.TopstepXError as exc:
                     log_event("error", f"could not move the stop to breakeven: {exc}")
@@ -868,14 +942,19 @@ class SetupABot(Bot):
         if not p:
             return
         S = self.setup
-        pts = (exit_px - p["entry"]) * p["side"] if exit_px is not None else None
-        pnl = round(pts * S.pv * p["n"] - S.fee * p["n"], 2) if pts is not None else None
+        legs = [tuple(x) for x in p.get("legs", [])]
+        if exit_px is not None:
+            legs.append((p.get("left", p["n"]), exit_px))
+        known = exit_px is not None
+        pts_total = sum((px - p["entry"]) * p["side"] * q for q, px in legs) if known else None
+        pnl = round(pts_total * S.pv - S.fee * p["n"], 2) if known else None
         now = now_ny(self.clock)
         upsert_trade({"id": p["trade"], "status": "closed", "exit": exit_px, "why": why,
                       "exit_time": now.strftime("%Y-%m-%d %H:%M"),
-                      "r": round(pts / p["risk"], 2) if pts is not None and p["risk"] else None, "pnl": pnl,
+                      "r": round(pts_total / p["n"] / p["risk"], 2) if known and p["risk"] else None, "pnl": pnl,
                       "pnl_note": f"estimate (fees ~${S.fee}/micro round turn)"})
-        self._reconcile(p, self.symbol)
+        p["stop_order"], p["tp_order"] = p.get("stop_b"), p.get("tp2")
+        self._reconcile_a(p)
         real = next((t.get("pnl") for t in load_trades() if t["id"] == p["trade"]), pnl)
         a["position"] = None
         a["trades"] += 1
@@ -884,6 +963,18 @@ class SetupABot(Bot):
         msg = f"{self.symbol}: {why} at {exit_px}. P&L {'${:,.2f}'.format(real) if real is not None else 'unknown'}"
         log_event("exit", msg)
         notify.push("Paper trade: closed", msg)
+
+    def _reconcile_a(self, p) -> None:
+        """Use TopstepX's realized P&L (all fills on the contract since entry) when it reports it."""
+        try:
+            since = datetime.fromisoformat(p["since"]) - timedelta(minutes=1)
+            rows = [t for t in self.broker.trades(since) if str(t.get("contractId", "")) == self._contract(self.symbol)]
+            closing = [t for t in rows if t.get("profitAndLoss") is not None]
+            if closing:
+                pnl = sum(t["profitAndLoss"] for t in closing) - sum(t.get("fees") or 0 for t in rows)
+                upsert_trade({"id": p["trade"], "pnl": round(pnl, 2), "pnl_note": "from TopstepX"})
+        except Exception:
+            pass
 
     def status(self, extra: dict | None = None) -> dict:
         acct = self.broker.account if self.broker else None

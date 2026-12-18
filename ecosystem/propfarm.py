@@ -26,7 +26,7 @@ RULES = {
 }
 TYPE_LABEL = {"eval": "Trading Combine", "express": "Express Funded", "live": "Live Funded", "practice": "Practice"}
 SAMPLE = config.DATA / "propfarm_sample.json"
-# Hand-entered balances that stand in until TopstepX keys are in .env. Delete the file to go back to sample data.
+# Hand-entered balances. While this file exists they replace the live TopstepX feed; delete it to go back.
 MANUAL = config.DATA / "propfarm_manual.json"
 DAY_FILE = config.RUNTIME / "propfarm_day.json"
 ET = ZoneInfo("America/New_York")
@@ -121,17 +121,19 @@ def load() -> dict:
     overrides = _settings()
     source, note = "sample", "Sample accounts. Add PROJECTX_USERNAME and PROJECTX_API_KEY to .env to see your real ones."
     raw: list[dict] = []
-    if topstepx.configured():
+    counts: dict = {}
+    if MANUAL.exists():  # hand-entered numbers win over the live feed while the file exists
+        manual = json.loads(MANUAL.read_text())
+        raw, source = manual["accounts"], "manual"
+        note = manual.get("note") or "Balances entered by hand, not synced from TopstepX."
+        counts = {k: int(v) for k, v in manual.get("counts", {}).items() if k in ("passed", "blown")}
+    elif topstepx.configured():
         try:
             raw = topstepx.TopstepX().accounts(only_active=not overrides.get("include_inactive", False))
             source, note = "topstepx", "Live from TopstepX, read-only."
         except Exception as exc:  # noqa: BLE001 - show the reason in the office instead of crashing
             note = f"TopstepX error, showing sample accounts: {exc}"[:200]
-    if source == "sample" and MANUAL.exists():
-        manual = json.loads(MANUAL.read_text())
-        raw, source = manual["accounts"], "manual"
-        note = manual.get("note") or "Balances entered by hand, not synced from TopstepX."
-    elif source == "sample":
+    if source == "sample":
         raw = json.loads(SAMPLE.read_text())["accounts"]
     rows = [enrich(a, overrides) for a in raw]
     rows = [r for r in rows if r["type"] != "practice" or overrides.get("show_practice")]
@@ -160,4 +162,5 @@ def load() -> dict:
         "today": round(sum(r["today"] for r in rows), 2),
         "next_up": {"plot": nxt["plot"], "to_target": nxt["to_target"]} if nxt else None,
     }
+    totals.update(counts)  # hand-entered lifetime passed/blown counts, manual mode only
     return {"source": source, "note": note, "accounts": rows, "totals": totals}

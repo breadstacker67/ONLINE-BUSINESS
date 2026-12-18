@@ -33,7 +33,8 @@ def test_load_uses_sample_without_keys(monkeypatch, tmp_path):
     assert farm["accounts"][0]["type"] == "express"  # funded accounts first
 
 
-def test_load_live_is_read_only(monkeypatch):
+def test_load_live_is_read_only(monkeypatch, tmp_path):
+    monkeypatch.setattr(propfarm, "MANUAL", tmp_path / "none.json")
     monkeypatch.setattr(topstepx, "configured", lambda: True)
     seen = []
 
@@ -62,12 +63,13 @@ def test_plots_and_today_pnl(monkeypatch, tmp_path):
     assert rows[0]["today"] == 100.0  # vs the first balance seen today
 
 
-def test_manual_numbers_beat_sample(monkeypatch, tmp_path):
-    monkeypatch.setattr(topstepx, "configured", lambda: False)
+def test_manual_numbers_beat_live_feed(monkeypatch, tmp_path):
+    monkeypatch.setattr(topstepx, "configured", lambda: True)
     monkeypatch.setattr(propfarm, "DAY_FILE", tmp_path / "day.json")
     f = tmp_path / "manual.json"
-    f.write_text('{"accounts": [{"id": 1, "name": "EXPRESS-50K-1", "balance": 54761.74}, {"id": 2, "name": "50KTC-1", "balance": 50582.42}]}')
+    f.write_text('{"counts": {"passed": 3, "blown": 0}, "accounts": [{"id": 1, "name": "EXPRESS-50K-1", "balance": 54761.74}, {"id": 2, "name": "50KTC-1", "balance": 50582.42}]}')
     monkeypatch.setattr(propfarm, "MANUAL", f)
     farm = propfarm.load()
     assert farm["source"] == "manual" and farm["totals"]["funded"] == 1
     assert [a["pnl"] for a in farm["accounts"]] == [4761.74, 582.42]
+    assert farm["totals"]["passed"] == 3 and farm["totals"]["blown"] == 0

@@ -258,9 +258,13 @@ Click a plot for its balance, P&L, today's P&L, progress to target and room abov
 
 ## Paper trading on a TopstepX practice account
 
-Tess's paper trader runs the Silver Bullet (the best version from the Backtesting Lab) on a TopstepX
-**Practice** account: MNQ + MES, 1 micro each, London 3-4 AM ET and NY AM 10-11 AM ET, 1:2 R:R, bias from
-the NY midnight open, entries only in the first 45 minutes, quiet days skipped, $300 daily loss cap.
+Tess's paper trader runs **ICT Setup A** from j's playbook (since Dec 18) on a TopstepX **Practice** account:
+MNQ, entries 9:30-10:15 ET (6:30-7:15 AM PT) after a sweep of PDH/PDL, Asia, London or pre-market, a clean leg of
+at most 30 one-minute bars and an inversion candle with a body at least 2x the average. Market entry on that
+close, stop beyond the whole leg, 1:1 target, breakeven at 1R, fail exit when a body closes back through the
+gap's midpoint, flat at 10:30 ET. 2 MNQ when the stop is 100 points or less, else 1. Done for the day once
+green, after 5 trades or at -$400. The rules and backtest live in `ecosystem/backtest/setup_a.py`; set
+`"strategy": "silver_bullet"` to go back to the old Silver Bullet (MNQ + MES, London + NY AM).
 Settings are in `data/settings.json` → `papertrade`.
 
 - **Practice only, hard lock.** It locks onto one account only if the name starts with `PRAC`, TopstepX
@@ -284,7 +288,7 @@ python run.py papertrade check                 # practice or shadow, and why
 launchctl kickstart -k gui/$(id -u)/com.onlinebusiness.papertrader   # after a git pull or .env change
 ```
 
-The Mac must be awake for the 3 AM ET and 10 AM ET windows (12 AM and 7 AM Pacific).
+The Mac must be awake 6:25-7:30 AM Pacific for Setup A.
 
 ## Trading safety
 

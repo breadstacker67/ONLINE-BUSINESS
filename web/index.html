@@ -803,7 +803,7 @@ function paperCard() {
     ${s ? `<div style="font:800 20px ui-sans-serif,system-ui;margin:6px 0 2px">Today ${money(s.today.net)}</div>
       <div class="o-note" style="margin-top:0">Practice ${money(p.net)} (${p.trades} trades) · Shadow ${money(sh.net)} (${sh.trades})</div>` : '<div class="o-note">Loading…</div>'}
     <a href="papertrade.html" style="display:block;text-align:center;margin-top:10px;padding:9px;border-radius:10px;background:#3ddc97;color:#05261a;font-weight:800;text-decoration:none">Trade log &amp; kill switch →</a>
-    <div class="o-note">Silver Bullet, MNQ + MES, 1 micro. Practice account only.</div></div>`;
+    <div class="o-note">${s?.strategy === "setup_a" ? "ICT Setup A, MNQ, 6:30-7:15 AM PT, 1:1" : "Silver Bullet, MNQ + MES, 1 micro"}. Practice account only.</div></div>`;
 }
 function farmCard() {
   const t = farmSum?.totals, sample = farmSum && farmSum.source !== "topstepx";

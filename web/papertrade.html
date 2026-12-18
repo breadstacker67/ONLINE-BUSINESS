@@ -47,8 +47,8 @@
 <main>
   <header>
     <div>
-      <div class="mono">Day Trading Department · Tess</div>
-      <h1>Paper Trader · <span>Silver Bullet</span></h1>
+      <div class="mono">Day Trading Department · Tess · practice account only</div>
+      <h1>Paper Trader · <span id="strat">…</span></h1>
       <div class="sub" id="rules">Loading…</div>
       <div class="pills" id="pills"></div>
     </div>
@@ -62,7 +62,7 @@
       <div class="mono">Trade log</div>
       <div class="scroll"><table id="log"></table></div>
       <div class="note">Practice = real orders on your TopstepX <b>practice</b> account (fake money). Shadow = the same rules on delayed Yahoo data; nothing is sent.
-        P&amp;L includes about $1.24 fees per micro round turn.</div>
+        P&amp;L includes about $1.24 fees per micro round turn. "SB" rows are the old Silver Bullet; the tiles count only the current setup.</div>
     </div>
     <div style="display:flex;flex-direction:column;gap:12px">
       <div class="card">
@@ -90,7 +90,8 @@ let S = null;
 function render() {
   const s = S, st = s.status || {}, cfg = s.settings || {}, set = cfg.setup || {}, killed = !!s.killed;
   const sess = Object.values(cfg.sessions || {}).map(x => x.label).join(" + ");
-  document.getElementById("rules").textContent =
+  document.getElementById("strat").textContent = s.title || "Silver Bullet";
+  document.getElementById("rules").textContent = s.rules_text ||
     `${(cfg.symbols || []).join(" + ")}, ${cfg.contracts} micro each · ${sess} · 1:${set.rr} R:R · bias from the NY midnight open · entries in the first ${set.entry_cutoff_min} min · quietest ${set.skip_quiet_pct}% days skipped · daily loss cap $${cfg.rules?.max_daily_loss}`;
   const mode = st.mode === "practice" ? ["PRACTICE ACCOUNT", "#3ddc97"] : ["SHADOW (no orders)", "#cfc7ff"];
   document.getElementById("pills").innerHTML = [
@@ -108,13 +109,14 @@ function render() {
     T("Practice max drawdown", money(-p.max_drawdown), "from the equity peak", p.max_drawdown ? "down" : "") +
     T("Shadow log", money(sh.net), `${sh.trades} trades · ${sh.win_rate}% win`, cls(sh.net));
   const rows = s.trades || [];
-  document.getElementById("log").innerHTML = rows.length ? `<tr><th>When (ET)</th><th></th><th>Market</th><th>Side</th><th>Entry</th><th>Stop</th><th>Target</th><th>Exit</th><th>Result</th><th>R</th><th>P&amp;L</th></tr>` +
+  document.getElementById("log").innerHTML = rows.length ? `<tr><th>When (ET)</th><th></th><th>Setup</th><th>Market</th><th>Side</th><th>Qty</th><th>Entry</th><th>Stop</th><th>Target</th><th>Exit</th><th>Result</th><th>R</th><th>P&amp;L</th></tr>` +
     rows.map(r => `<tr><td>${esc(r.entry_time || r.signal_time)}</td><td><span class="tag ${esc(r.mode)}">${esc(r.mode)}</span></td>
-      <td>${esc(r.symbol)} · ${esc(r.session === "ny" ? "NY" : r.session === "london" ? "London" : r.session)}</td>
-      <td class="${r.side === "long" ? "up" : "down"}">${esc(r.side)}</td><td>${esc(r.entry ?? r.limit)}</td><td>${esc(r.stop)}</td><td>${esc(r.target)}</td>
+      <td>${r.strategy === "setup_a" ? "ICT A" : "SB"}</td>
+      <td>${esc(r.symbol)} · ${esc(r.session === "ny" || r.session === "ny_am" ? "NY" : r.session === "london" ? "London" : r.session)}</td>
+      <td class="${r.side === "long" ? "up" : "down"}">${esc(r.side)}</td><td>${esc(r.contracts ?? 1)}</td><td>${esc(r.entry ?? r.limit)}</td><td>${esc(r.stop)}</td><td>${esc(r.target)}</td>
       <td>${esc(r.exit ?? "")}</td><td>${esc(r.status === "closed" ? r.why : r.status)}</td><td>${esc(r.r ?? "")}</td>
       <td class="${cls(r.pnl)}" title="${esc(r.pnl_note || "")}">${money(r.pnl)}</td></tr>`).join("")
-    : `<tr><td class="empty">No trades yet. Signals only come in the London (3-4 AM ET) and NY (10-11 AM ET) windows.</td></tr>`;
+    : `<tr><td class="empty">No trades yet. ICT Setup A only enters 6:30-7:15 AM Pacific (9:30-10:15 ET).</td></tr>`;
   const open = s.open || [];
   document.getElementById("open").innerHTML = open.length ? open.map(r => `<div class="ev"><b>${esc(r.status)}</b>${esc(r.symbol)} ${esc(r.side)} @ ${esc(r.entry ?? r.limit)} · stop ${esc(r.stop)} · target ${esc(r.target)} <span class="tag ${esc(r.mode)}">${esc(r.mode)}</span></div>`).join("")
     : '<div class="empty">Flat. No orders working.</div>';

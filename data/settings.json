@@ -60,7 +60,7 @@
     }
   },
   "papertrade": {
-    "_help": "Silver Bullet paper trader (python run.py papertrade). Trades ONLY a TopstepX Practice account (name starts with PRAC); without TopstepX keys it runs in shadow mode on Yahoo data and sends nothing. mode: auto or shadow.",
+    "_help": "Paper trader (python run.py papertrade). strategy: setup_a (j's ICT playbook Setup A, MNQ) or silver_bullet. Trades ONLY a TopstepX Practice account (name starts with PRAC); without TopstepX keys it runs in shadow mode on Yahoo data and sends nothing. mode: auto or shadow.",
     "mode": "auto",
     "symbols": [
       "MNQ",
@@ -105,6 +105,28 @@
       "flat_by": "15:55",
       "max_daily_loss": 300
     },
-    "poll_seconds": 15
+    "poll_seconds": 15,
+    "strategy": "setup_a",
+    "setup_a": {
+      "symbol": "MNQ",
+      "window": [
+        "09:30",
+        "10:15"
+      ],
+      "flat_by": "10:30",
+      "max_leg_bars": 30,
+      "inversion_within": 15,
+      "disp_mult": 2.0,
+      "clean_min": 0.6,
+      "stop_ticks": 2,
+      "rr": 1.0,
+      "be_at_r": 1.0,
+      "fail_exit": true,
+      "max_contracts": 2,
+      "risk_cap": 400.0,
+      "daily_stop": 400.0,
+      "max_trades": 5,
+      "stop_when_green": true
+    }
   }
 }

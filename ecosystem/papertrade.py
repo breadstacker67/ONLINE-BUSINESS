@@ -1,4 +1,7 @@
-"""Paper trader for the Day Trading Department (Tess): the Silver Bullet on a TopstepX Practice account.
+"""Paper trader for the Day Trading Department (Tess) on a TopstepX Practice account.
+
+settings.json "papertrade.strategy" picks the strategy: "setup_a" (j's ICT playbook Setup A, the default
+since Dec 18, see SetupABot and backtest/setup_a.py) or "silver_bullet" (the original, Bot below).
 
 Two modes:
 - practice: real orders on ONE TopstepX Practice account through topstepx.PracticeTrader, which locks
@@ -32,6 +35,9 @@ from . import config, notify, topstepx
 from .backtest import data, futures
 from .backtest.futures import SPECS, split_days
 from .backtest.ict import SilverBullet
+from .backtest.setup_a import SetupA
+from .backtest.setup_a import backtest as setup_a_backtest
+from .backtest.setup_a import split_days as setup_a_split
 
 NY = ZoneInfo("America/New_York")
 DIR = config.RUNTIME / "papertrade"
@@ -56,6 +62,12 @@ DEFAULTS = {
               "max_daily_loss": 300},
     "poll_seconds": 15,
     "mode": "auto",
+    "strategy": "setup_a",
+    # j's ICT playbook Setup A (best out-of-sample config from the Dec 17 backtest on NQ 1m 2020-2026)
+    "setup_a": {"symbol": "MNQ", "window": ["09:30", "10:15"], "flat_by": "10:30", "max_leg_bars": 30,
+                "inversion_within": 15, "disp_mult": 2.0, "clean_min": 0.6, "stop_ticks": 2, "rr": 1.0,
+                "be_at_r": 1.0, "fail_exit": True, "max_contracts": 2, "risk_cap": 400.0, "daily_stop": 400.0,
+                "max_trades": 5, "stop_when_green": True},
 }
 
 
@@ -180,6 +192,8 @@ def summary() -> dict:
                 "win_rate": round(100 * len(wins) / len(rows), 1) if rows else 0.0,
                 "net": round(sum(t.get("pnl") or 0 for t in rows), 2), "max_drawdown": round(dd, 2)}
 
+    strategy = settings().get("strategy", "silver_bullet")
+    closed = [t for t in closed if (t.get("strategy") or "silver_bullet") == strategy]   # tiles: current strategy
     by_mode = {m: stats([t for t in closed if t.get("mode") == m]) for m in ("practice", "shadow")}
     alive = False
     if status.get("updated"):
@@ -188,7 +202,19 @@ def summary() -> dict:
             alive = age < timedelta(minutes=3)
         except ValueError:
             pass
+    cfg = settings()
+    if cfg.get("strategy") == "setup_a":
+        a = cfg["setup_a"]
+        rules = (f"ICT Setup A (your playbook) · {a['symbol']} · entries {a['window'][0]}-{a['window'][1]} ET "
+                 f"(6:30-7:15 AM PT) · sweep of PDH/PDL, Asia, London or pre-market, leg ≤{a['max_leg_bars']} bars, "
+                 f"inversion with a body ≥{a['disp_mult']:g}x average · stop beyond the leg · 1:{a['rr']:g} target · "
+                 f"2 MNQ if the stop is ≤100 pts, else 1 · flat {a['flat_by']} ET · done once green, "
+                 f"max {a['max_trades']} trades, -${a['daily_stop']:.0f}/day")
+        title = "ICT Setup A"
+    else:
+        rules, title = "", "Silver Bullet"
     return {
+        "strategy": cfg.get("strategy", "silver_bullet"), "title": title, "rules_text": rules,
         "status": status, "running": alive, "killed": killed(),
         "today": stats([t for t in closed if t.get("day") == today]),
         "totals": by_mode,
@@ -568,7 +594,7 @@ def run_forever() -> None:
     """The loop the LaunchAgent runs. Re-checks the practice lock every 30 minutes."""
     broker, why = connect()
     log_event("start", f"Paper trader started in {'practice' if broker else 'shadow'} mode: {why}")
-    bot = Bot(broker=broker)
+    bot = make_bot(broker)
     checked = time.time()
     fails = 0
     while True:
@@ -578,7 +604,7 @@ def run_forever() -> None:
             _write(STATUS, bot.status({"connection": why}))
         except topstepx.NotPracticeAccount as exc:
             log_event("error", f"Practice lock tripped, switching to shadow mode: {exc}")
-            bot = Bot(broker=None)
+            bot = make_bot(None)
             why = f"practice lock tripped: {exc}"
         except Exception as exc:
             fails += 1
@@ -596,7 +622,280 @@ def run_forever() -> None:
                     except Exception:
                         pass
                 broker, why = new, new_why
-                bot = Bot(broker=broker)
+                bot = make_bot(broker)
             elif new:
                 broker.account = new.account
         time.sleep(bot.cfg["poll_seconds"] if bot.mode == "practice" else 60)
+
+
+# ---------- ICT Setup A (j's playbook) ----------
+
+class SetupABot(Bot):
+    """j's ICT Setup A on MNQ: sweep of a key level, fast inversion, market entry, 1:1 target,
+    breakeven at 1R, fail exit through the gap CE, flat 10:30 ET, done once green / 5 trades / -$400."""
+
+    def __init__(self, cfg: dict | None = None, broker=None, clock=None, bars_fn=None):
+        super().__init__(cfg=cfg, broker=broker, clock=clock, bars_fn=bars_fn)
+        a = self.cfg["setup_a"]
+        self.symbol = a.get("symbol", "MNQ")
+        self.setup = SetupA(**{k: v for k, v in a.items() if not k.startswith("_")})
+
+    def _day_state(self) -> dict:
+        today = now_ny(self.clock).strftime("%Y-%m-%d")
+        old = self.state
+        if old.get("strategy") != "setup_a" or old.get("day") != today:
+            carry = {k: old[k] for k in ("kill_done", "shadow_since") if k in old}
+            keep = old.get("a") if old.get("strategy") == "setup_a" and (old.get("a") or {}).get("position") else None
+            leftovers = [k for k, v in old.get("sessions", {}).items() if v.get("entry") or v.get("position")]
+            self.state = {"strategy": "setup_a", "day": today, **carry,
+                          "a": keep or {"trades": 0, "day_pnl": 0.0, "after": "", "acted": ""},
+                          "leftovers": leftovers if old.get("strategy") != "setup_a" else []}
+        return self.state
+
+    def tick(self) -> None:
+        st = self._day_state()
+        if self.mode == "shadow":
+            self._shadow_a()
+        elif killed():
+            if not st.get("kill_done"):
+                done = self.broker.flatten_all()
+                a = st["a"]
+                if a.get("position"):
+                    self._close_a(a, "kill switch", None)
+                a["entry"] = None
+                st["kill_done"] = True
+                log_event("kill", "Practice account flattened: " + ("; ".join(done) or "nothing was open"))
+            self.message = "Kill switch is ON: not trading."
+        else:
+            if st.get("leftovers"):    # orders left by the previous strategy (Silver Bullet): close them
+                done = self.broker.flatten_all()
+                log_event("order", "Switched to ICT Setup A; closed what the old strategy left open: "
+                          + ("; ".join(done) or "nothing was open"))
+                st["leftovers"] = []
+            self._practice_a()
+            self.message = f"Practice account: {self.setup.name} on {self.symbol}, 09:30-10:15 ET entries."
+        self.save()
+
+    # ----- shadow: the backtest on delayed Yahoo 1m bars -----
+    def _shadow_a(self) -> None:
+        now = now_ny(self.clock)
+        since = self.state.setdefault("shadow_since", now.strftime("%Y-%m-%d"))
+        if killed():
+            self.message = "Kill switch is ON: shadow log paused."
+            return
+        if self.bars_fn:
+            bars = self.bars_fn(self.symbol, True)
+        else:
+            if self.symbol not in self.cache or now - self.cache_at[self.symbol] > timedelta(minutes=2):
+                rows = data.download_yahoo(f"{self.symbol}=F", "7d", "1m")
+                self.cache[self.symbol] = [b for b in rows if b["time"] + timedelta(minutes=1) <= now]
+                self.cache_at[self.symbol] = now
+            bars = self.cache[self.symbol]
+        for t in setup_a_backtest(bars, self.setup):
+            if t["day"] < since:
+                continue
+            still = t["still_open"]
+            upsert_trade({"id": f"shadow-a-{t['entry_time']}", "mode": "shadow", "strategy": "setup_a",
+                          "day": t["day"], "symbol": self.symbol, "session": "ny_am", "side": t["side"],
+                          "contracts": t["contracts"], "entry_time": t["entry_time"], "entry": t["entry"],
+                          "stop": t["stop"], "target": t["target"],
+                          "exit_time": None if still else t["exit_time"], "exit": None if still else t["exit"],
+                          "why": "open" if still else t["why"], "r": None if still else t["r"],
+                          "pnl": None if still else t["pnl"], "status": "open" if still else "closed",
+                          "note": t["note"]})
+        self.message = (f"Shadow mode: no orders are sent. {self.setup.name} on Yahoo 1m data "
+                        "(delayed). Add TopstepX keys to trade the practice account.")
+
+    # ----- practice -----
+    def _practice_a(self) -> None:
+        now, a, S = now_ny(self.clock), self.state["a"], self.setup
+        busy = bool(a.get("entry") or a.get("position"))
+        start = now.replace(hour=9, minute=25, second=0, microsecond=0)
+        end = now.replace(hour=S.flat_by[0], minute=S.flat_by[1], second=59, microsecond=0)
+        if not busy and not (start <= now <= end):
+            return
+        bars = self._bars_1m(now)
+        days = setup_a_split(bars)
+        today = now.strftime("%Y-%m-%d")
+        day = days[-1] if days and days[-1][0]["time"].astimezone(NY).strftime("%Y-%m-%d") == today else []
+        prev = [b for d in days[:-1][-3:] for b in d] if day else [b for d in days[-3:] for b in d]
+        if busy:
+            self._manage_a(a, day, now, self.broker.orders(now - timedelta(days=1)))
+        if not (a.get("entry") or a.get("position")):
+            self._look_a(a, prev, day, now)
+
+    def _bars_1m(self, now) -> list[dict]:
+        if self.bars_fn:
+            rows = self.bars_fn(self.symbol, True)
+        else:
+            first = self.symbol not in self.cache
+            fresh = self.broker.bars(self.symbol, "1m", limit=6000 if first else 120)
+            old = {b["time"]: b for b in self.cache.get(self.symbol, [])}
+            old.update({b["time"]: b for b in fresh})
+            rows = [old[k] for k in sorted(old)]
+            self.cache[self.symbol] = rows
+        return [b for b in rows if b["time"] + timedelta(minutes=1) <= now]
+
+    def _look_a(self, a, prev, day, now) -> None:
+        S = self.setup
+        if not day or not (S.window[0] <= (now.hour, now.minute) < S.window[1]):
+            return
+        if a["trades"] >= S.max_trades or (S.stop_green and a["day_pnl"] > 0) or a["day_pnl"] <= -S.daily_stop:
+            if not a.get("done_logged"):
+                a["done_logged"] = True
+                log_event("risk", f"Done for today: {a['trades']} trades, day P&L ${a['day_pnl']:,.2f}.")
+            return
+        levels = S.levels(prev, day)
+        after = a.get("after") or ""
+        start = next((i for i, b in enumerate(day) if b["time"].astimezone(NY).isoformat() > after), len(day))
+        last = len(day) - 1
+        sig = next((x for x in S.signals(day, levels, start) if x.index == last), None)
+        sig_time = day[last]["time"].astimezone(NY).strftime("%Y-%m-%d %H:%M")
+        if not sig or sig_time <= a.get("acted", ""):
+            return
+        a["acted"] = sig_time
+        est = day[last]["close"]
+        risk = (est - sig.stop) * sig.side
+        n = S.contracts(risk, a["day_pnl"]) if risk > 0 else 0
+        if not n:
+            log_event("skip", f"{self.symbol} Setup A at {sig_time}: {risk:.2f} pt stop doesn't fit the $"
+                              f"{S.risk_cap:.0f} cap or the day's room. {sig.note}")
+            return
+        try:
+            oid = self.broker.place(self._contract(self.symbol), sig.side, "market", n,
+                                    tag=f"setupa-{int(time.time())}")
+        except topstepx.TopstepXError as exc:
+            log_event("error", f"{self.symbol} Setup A entry refused: {exc}")
+            return
+        tid = f"practice-{oid}"
+        a["entry"] = {"trade": tid, "order": oid, "side": sig.side, "stop": _round_tick(sig.stop), "ce": sig.ce,
+                      "n": n, "placed": now.isoformat()}
+        upsert_trade({"id": tid, "mode": "practice", "strategy": "setup_a", "day": now.strftime("%Y-%m-%d"),
+                      "symbol": self.symbol, "session": "ny_am", "side": "long" if sig.side > 0 else "short",
+                      "contracts": n, "signal_time": sig_time, "entry_time": None, "entry": None,
+                      "stop": _round_tick(sig.stop), "target": None, "status": "working", "note": sig.note,
+                      "account": self.broker.account.get("name"), "entry_order": oid})
+        msg = (f"{self.symbol} Setup A: market {'buy' if sig.side > 0 else 'sell'} {n} at ~{est}, stop "
+               f"{_round_tick(sig.stop)} ({sig.note}). Practice account.")
+        log_event("order", msg)
+        notify.push("Paper trade: Setup A entry", msg)
+
+    def _manage_a(self, a, day, now, orders) -> None:
+        S, cid = self.setup, self._contract(self.symbol)
+        e = a.get("entry")
+        if e:
+            o = orders.get(e["order"], {})
+            st = o.get("status_name", "open")
+            if st == "filled":
+                entry = float(o.get("filledPrice"))
+                risk = (entry - e["stop"]) * e["side"]
+                if risk <= 0:
+                    self._try_close(cid)
+                    upsert_trade({"id": e["trade"], "status": "cancelled", "why": "filled past the stop, closed"})
+                    log_event("error", f"{self.symbol}: filled at {entry}, already past the stop. Closed.")
+                    a["entry"] = None
+                    return
+                target = _round_tick(entry + e["side"] * S.rr * risk)
+                stop_id = tp_id = None
+                try:
+                    stop_id = self.broker.place(cid, -e["side"], "stop", e["n"], e["stop"])
+                    tp_id = self.broker.place(cid, -e["side"], "limit", e["n"], target)
+                except topstepx.TopstepXError as exc:
+                    log_event("error", f"{self.symbol}: could not place stop/target ({exc}). Closing.")
+                    for oid in (stop_id, tp_id):
+                        self._try_cancel(oid)
+                    self._try_close(cid)
+                a["position"] = {"trade": e["trade"], "side": e["side"], "entry": entry, "stop": e["stop"],
+                                 "target": target, "risk": risk, "ce": e["ce"], "n": e["n"], "stop_order": stop_id,
+                                 "tp_order": tp_id, "since": now.isoformat(), "entry_order": e["order"],
+                                 "be": False, "orphan": not (stop_id and tp_id)}
+                a["entry"] = None
+                upsert_trade({"id": e["trade"], "status": "open", "entry": entry, "target": target,
+                              "entry_time": now.strftime("%Y-%m-%d %H:%M")})
+                msg = f"{self.symbol}: filled {e['n']} at {entry}, stop {e['stop']}, target {target} (1:{S.rr:g})"
+                log_event("fill", msg)
+                notify.push("Paper trade: filled", msg)
+            elif st in ("cancelled", "expired", "rejected"):
+                upsert_trade({"id": e["trade"], "status": "cancelled", "why": f"entry {st}"})
+                log_event("order", f"{self.symbol}: entry order {st}.")
+                a["entry"] = None
+            elif now - datetime.fromisoformat(e["placed"]) > timedelta(seconds=60):
+                self._try_cancel(e["order"])
+                upsert_trade({"id": e["trade"], "status": "cancelled", "why": "market order not filled in 60s"})
+                a["entry"] = None
+            return
+        p = a.get("position")
+        if not p:
+            return
+        last = day[-1] if day else None
+        if p.get("orphan"):
+            return self._close_a(a, "closed: stop/target could not be placed", last and last["close"])
+        so, to = orders.get(p["stop_order"], {}), orders.get(p["tp_order"], {})
+        if so.get("status_name") == "filled":
+            self._try_cancel(p["tp_order"])
+            return self._close_a(a, "breakeven" if p["be"] else "stop", float(so.get("filledPrice") or p["stop"]))
+        if to.get("status_name") == "filled":
+            self._try_cancel(p["stop_order"])
+            return self._close_a(a, "target", float(to.get("filledPrice") or p["target"]))
+        flat = now >= now.replace(hour=S.flat_by[0], minute=S.flat_by[1], second=0, microsecond=0)
+        since = datetime.fromisoformat(p["since"])
+        closed_after = [b for b in day if b["time"] >= since.replace(second=0, microsecond=0)]
+        fail = S.fail_exit and closed_after and (
+            closed_after[-1]["close"] < p["ce"] if p["side"] > 0 else closed_after[-1]["close"] > p["ce"])
+        if flat or fail or p["since"][:10] < now.strftime("%Y-%m-%d"):
+            self._try_cancel(p["stop_order"])
+            self._try_cancel(p["tp_order"])
+            self._try_close(cid)
+            return self._close_a(a, "fail exit (CE)" if fail and not flat else "flat 10:30", last and last["close"])
+        if cid not in self.broker.positions():
+            self._try_cancel(p["stop_order"])
+            self._try_cancel(p["tp_order"])
+            return self._close_a(a, "closed outside the bot", last and last["close"])
+        # breakeven once price has gone be_at_r R our way (only matters when the target is beyond it)
+        if S.be and S.be < S.rr and not p["be"] and closed_after:
+            fav = max((b["high"] - p["entry"]) if p["side"] > 0 else (p["entry"] - b["low"]) for b in closed_after)
+            if fav >= S.be * p["risk"]:
+                try:
+                    new_id = self.broker.place(cid, -p["side"], "stop", p["n"], _round_tick(p["entry"]))
+                    self._try_cancel(p["stop_order"])
+                    p.update(stop_order=new_id, stop=_round_tick(p["entry"]), be=True)
+                    log_event("order", f"{self.symbol}: stop moved to breakeven {p['entry']}.")
+                except topstepx.TopstepXError as exc:
+                    log_event("error", f"could not move the stop to breakeven: {exc}")
+
+    def _close_a(self, a, why, exit_px) -> None:
+        p = a.get("position")
+        if not p:
+            return
+        S = self.setup
+        pts = (exit_px - p["entry"]) * p["side"] if exit_px is not None else None
+        pnl = round(pts * S.pv * p["n"] - S.fee * p["n"], 2) if pts is not None else None
+        now = now_ny(self.clock)
+        upsert_trade({"id": p["trade"], "status": "closed", "exit": exit_px, "why": why,
+                      "exit_time": now.strftime("%Y-%m-%d %H:%M"),
+                      "r": round(pts / p["risk"], 2) if pts is not None and p["risk"] else None, "pnl": pnl,
+                      "pnl_note": f"estimate (fees ~${S.fee}/micro round turn)"})
+        self._reconcile(p, self.symbol)
+        real = next((t.get("pnl") for t in load_trades() if t["id"] == p["trade"]), pnl)
+        a["position"] = None
+        a["trades"] += 1
+        a["day_pnl"] = round(a["day_pnl"] + (real or 0), 2)
+        a["after"] = now.isoformat()
+        msg = f"{self.symbol}: {why} at {exit_px}. P&L {'${:,.2f}'.format(real) if real is not None else 'unknown'}"
+        log_event("exit", msg)
+        notify.push("Paper trade: closed", msg)
+
+    def status(self, extra: dict | None = None) -> dict:
+        acct = self.broker.account if self.broker else None
+        a = self.state.get("a", {})
+        return {"updated": datetime.now(timezone.utc).isoformat(), "mode": self.mode, "message": self.message,
+                "strategy": "setup_a",
+                "account": {k: acct.get(k) for k in ("id", "name", "balance")} if acct else None,
+                "symbols": [self.symbol], "sessions": {"ny_am": "NY AM 09:30-10:15 ET"},
+                "managing": {"setup_a": {"entry": a.get("entry"), "position": a.get("position"),
+                                         "trades": a.get("trades"), "day_pnl": a.get("day_pnl")}},
+                **(extra or {})}
+
+
+def make_bot(broker=None):
+    return SetupABot(broker=broker) if settings().get("strategy") == "setup_a" else Bot(broker=broker)

@@ -8,11 +8,15 @@ Long version (shorts are the mirror):
    It must be clean: at least `clean_min` of its bars close down.
 3. Inversion: within `inversion_within` bars of the leg low, a candle closes up through a bearish FVG that
    formed inside the leg, with a body at least `disp_mult` x the average body of the previous 20 bars.
-4. Entry at market on that close. Stop `stop_ticks` beyond the whole leg. Target `rr` x the risk (1:1).
-   Breakeven once price is `be_at_r` R in favor. Fail exit: a body closes back through the CE (midpoint)
-   of the inverted gap. Flat at 10:30 ET.
-5. Size: 2 MNQ if the stop is <= 100 points ($400 cap), else 1 MNQ if it fits, else skip; it must also fit
-   the room left before the -$400 daily stop. Daily: done once green, max 5 trades, stop at -$400.
+4. Entry at market on that close. Stop `stop_ticks` beyond the whole leg. Half off at 0.5R and the stop to
+   breakeven, the rest at 1R. Fail exit: a body closes back through the CE (midpoint) of the inverted gap.
+   Flat at 10:30 ET.
+5. Size (Dec 18): enough MNQ that 1R is worth at least $150, at least 2, risk capped at $400 (1 MNQ only when
+   2 would break the cap); it must also fit the room left before the -$400 daily stop. Half (rounded up,
+   always leaving 1 runner) comes off at 0.5R: 2 -> 1 + 1, 3 -> 2 + 1, 4 -> 2 + 2.
+   Daily: done once green, max 5 trades, stop at -$400.
+6. Day filter (Dec 18): trade only if the pre-market range (07:00-09:29 ET) is >= 0.3x and the overnight range
+   (18:00 ET the evening before to 09:29) is >= 0.5x the 20-day average 09:30-16:00 ET range.
    After a trade, only a new sweep + inversion that starts after it closed counts.
 
 Not modeled (the playbook's discretionary parts): 5m/15m FVGs as levels, HTF bias, SMT, news blackout.
@@ -20,6 +24,7 @@ This module only computes signals and simulates trades; it cannot place orders.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
@@ -58,7 +63,9 @@ class SetupA:
 
     def __init__(self, window=("09:30", "10:15"), flat_by="10:30", max_leg_bars=30, inversion_within=15,
                  disp_mult=2.0, clean_min=0.6, stop_ticks=2, tick=0.25, rr=1.0, be_at_r=1.0, fail_exit=True,
-                 levels=("pdh", "pdl", "asia", "london", "premarket"), symbol="MNQ", max_contracts=2,
+                 levels=("pdh", "pdl", "asia", "london", "premarket"), symbol="MNQ", max_contracts=20,
+                 min_contracts=2, target_dollars=150.0, partial_at_r=0.5, partial_frac=0.5,
+                 premarket_min=0.3, overnight_min=0.5, range_days=20,
                  risk_cap=400.0, daily_stop=400.0, max_trades=5, stop_when_green=True, slippage_ticks=1):
         self.window = (_hm(window[0]), _hm(window[1]))
         self.flat_by = _hm(flat_by)
@@ -66,6 +73,9 @@ class SetupA:
         self.stop_off, self.tick, self.rr, self.be, self.fail_exit = stop_ticks * tick, tick, rr, be_at_r, fail_exit
         self.level_names = set(levels)
         self.symbol, self.max_contracts, self.risk_cap = symbol, max_contracts, risk_cap
+        self.min_contracts, self.target_dollars = min_contracts, target_dollars
+        self.partial_r, self.partial_frac = partial_at_r, partial_frac
+        self.pre_min, self.on_min, self.range_days = premarket_min, overnight_min, range_days
         self.daily_stop, self.max_trades, self.stop_green = daily_stop, max_trades, stop_when_green
         self.slip = slippage_ticks * tick
         self.pv = POINT_VALUE.get(symbol, 2.0)
@@ -167,14 +177,46 @@ class SetupA:
 
     # ---------- sizing ----------
     def contracts(self, risk_points: float, day_pnl: float) -> int:
+        """Enough contracts that 1R is worth at least target_dollars (never fewer than min_contracts),
+        cut down until the risk fits the per-trade cap and the room left before the daily stop.
+        1 contract only when min_contracts would break the cap; 0 = skip."""
+        if risk_points <= 0:
+            return 0
         room = min(self.risk_cap, self.daily_stop + day_pnl)
-        for n in range(self.max_contracts, 0, -1):
-            if risk_points * self.pv * n + self.fee * n <= room + 1e-9 and risk_points * self.pv * n <= self.risk_cap:
-                return n
-        return 0
+        per = risk_points * self.pv
+        n = max(self.min_contracts, math.ceil(self.target_dollars / per - 1e-9) if self.target_dollars else 0)
+        n = min(n, self.max_contracts)
+        while n > 0 and (per * n > self.risk_cap + 1e-9 or per * n + self.fee * n > room + 1e-9):
+            n -= 1
+        return n
+
+    # ---------- pre-market / overnight filter ----------
+    @staticmethod
+    def rth_range(day: list[dict]) -> float | None:
+        rth = [b for b in day if (9, 30) <= hm(b) < (16, 0)]
+        return max(b["high"] for b in rth) - min(b["low"] for b in rth) if rth else None
+
+    def day_filter(self, prev: list[dict], day: list[dict], avg_rth: float | None) -> str:
+        """'' if today may trade, else why not. Pre-market = 07:00-09:29 ET (4:00-6:29 AM PT), overnight =
+        18:00 ET the evening before to 09:29 ET; each must be a big enough share of the average RTH range."""
+        if not (self.pre_min or self.on_min):
+            return ""
+        if not avg_rth:
+            return "no average RTH range yet"
+        pre = [b for b in day if (7, 0) <= hm(b) < (9, 30)]
+        last = ny_date(prev[-1]) if prev else ""
+        on = [b for b in prev if hm(b) >= (18, 0) and ny_date(b) == last] + [b for b in day if hm(b) < (9, 30)]
+        rng = lambda bs: (max(b["high"] for b in bs) - min(b["low"] for b in bs)) if bs else 0.0
+        if self.pre_min and rng(pre) < self.pre_min * avg_rth:
+            return f"quiet pre-market: {rng(pre):.1f} pts < {self.pre_min:g}x avg RTH range {avg_rth:.1f}"
+        if self.on_min and rng(on) < self.on_min * avg_rth:
+            return f"quiet overnight: {rng(on):.1f} pts < {self.on_min:g}x avg RTH range {avg_rth:.1f}"
+        return ""
 
     # ---------- backtest ----------
-    def run_day(self, prev_day: list[dict], day: list[dict]) -> list[dict]:
+    def run_day(self, prev_day: list[dict], day: list[dict], avg_rth: float | None = None) -> list[dict]:
+        if self.day_filter(prev_day, day, avg_rth):
+            return []
         levels = self.levels(prev_day, day)
         trades, day_pnl, start = [], 0.0, 0
         while len(trades) < self.max_trades:
@@ -192,9 +234,11 @@ class SetupA:
                 start = sig.index + 1
                 continue
             target = entry + sig.side * self.rr * risk
-            x_i, x_px, why = self._manage(day, e_i, sig, entry, risk, target)
-            pts = (x_px - entry) * sig.side
-            pnl = round(pts * self.pv * n - self.fee * n, 2)
+            x_i, legs, why = self._manage(day, e_i, sig, entry, risk, target, n)
+            pts_total = sum((px - entry) * sig.side * q for q, px in legs)
+            pts = pts_total / n
+            x_px = legs[-1][1]
+            pnl = round(pts_total * self.pv - self.fee * n, 2)
             day_pnl += pnl
             trades.append({"day": ny_date(day[0]), "side": "long" if sig.side > 0 else "short", "contracts": n,
                            "entry_time": day[e_i]["time"].astimezone(NY).strftime("%Y-%m-%d %H:%M"),
@@ -207,22 +251,38 @@ class SetupA:
                 break
         return trades
 
-    def _manage(self, day, e_i, sig, entry, risk, target):
+    def partial_size(self, n: int) -> int:
+        """Contracts taken off at partial_at_r: half, rounded up, always leaving 1 runner (2 -> 1, 3 -> 2)."""
+        return min(n - 1, math.ceil(n * self.partial_frac - 1e-9)) if self.partial_r and n >= 2 else 0
+
+    def _manage(self, day, e_i, sig, entry, risk, target, n):
+        """Returns (exit bar, [(contracts, price), ...], why). Half off at partial_at_r and the stop to
+        breakeven; the rest at the target. Stop first when one bar touches both (conservative)."""
         stop, side = sig.stop, sig.side
+        half = self.partial_size(n)
+        tp1 = entry + side * self.partial_r * risk if self.partial_r else None
+        legs, left, part = [], n, ""
+        hit = lambda b, px: (b["high"] >= px) if side > 0 else (b["low"] <= px)
         for x in range(e_i, len(day)):
             b = day[x]
             if hm(b) >= self.flat_by:
-                return x, b["open"], "flat 10:30"
+                return x, legs + [(left, b["open"])], part + "flat 10:30"
             if (b["low"] <= stop) if side > 0 else (b["high"] >= stop):
                 px = (min(stop, b["open"]) if side > 0 else max(stop, b["open"])) - side * self.slip
-                return x, px, "breakeven" if stop == entry else "stop"
-            if (b["high"] >= target) if side > 0 else (b["low"] <= target):
-                return x, target, "target"
-            if self.fail_exit and ((b["close"] < sig.ce) if side > 0 else (b["close"] > sig.ce)):
-                return x, b["close"] - side * self.slip, "fail exit (CE)"
-            if self.be and ((b["high"] - entry) * side if side > 0 else (entry - b["low"])) >= self.be * risk:
+                return x, legs + [(left, px)], part + ("breakeven" if stop == entry else "stop")
+            if tp1 is not None and not legs and hit(b, tp1):
+                if half:
+                    legs.append((half, tp1))
+                    left -= half
+                    part = f"half at {self.partial_r:g}R, rest "
                 stop = entry
-        return len(day) - 1, day[-1]["close"], "end of data"
+            if hit(b, target):
+                return x, legs + [(left, target)], part + "target"
+            if self.fail_exit and ((b["close"] < sig.ce) if side > 0 else (b["close"] > sig.ce)):
+                return x, legs + [(left, b["close"] - side * self.slip)], part + "fail exit (CE)"
+            if not self.partial_r and self.be and ((b["high"] - entry) if side > 0 else (entry - b["low"])) >= self.be * risk:
+                stop = entry
+        return len(day) - 1, legs + [(left, day[-1]["close"])], "end of data"
 
 
 def split_days(bars: list[dict]) -> list[list[dict]]:
@@ -239,7 +299,8 @@ def split_days(bars: list[dict]) -> list[list[dict]]:
     return days
 
 
-def backtest(bars: list[dict], setup: SetupA | None = None) -> list[dict]:
+def backtest(bars: list[dict], setup: SetupA | None = None, avg_by_day: dict | None = None) -> list[dict]:
+    """avg_by_day: NY date -> 20-day average RTH range, when `bars` is too short to compute it (e.g. 7 days of 1m)."""
     setup = setup or SetupA()
     days = split_days(bars)
     out = []
@@ -248,5 +309,13 @@ def backtest(bars: list[dict], setup: SetupA | None = None) -> list[dict]:
         if not any((9, 30) <= hm(b) < (10, 30) for b in day):
             continue
         prev = [b for d in days[max(0, k - 3):k] for b in d]   # covers Sunday evenings and holidays
-        out += setup.run_day(prev, day)
+        avg = (avg_by_day or {}).get(ny_date(day[0])) or avg_rth(days[:k], setup.range_days)
+        out += setup.run_day(prev, day, avg)
     return out
+
+
+def avg_rth(days: list[list[dict]], n: int = 20) -> float | None:
+    """Average 09:30-16:00 ET range of the last `n` days that had a regular session."""
+    ranges = [r for r in (SetupA.rth_range(d) for d in days[-(n + 5):]) if r]
+    ranges = ranges[-n:]
+    return sum(ranges) / len(ranges) if len(ranges) >= min(n, 5) else None

@@ -260,11 +260,14 @@ Click a plot for its balance, P&L, today's P&L, progress to target and room abov
 
 Tess's paper trader runs **ICT Setup A** from j's playbook (since Dec 18) on a TopstepX **Practice** account:
 MNQ, entries 9:30-10:15 ET (6:30-7:15 AM PT) after a sweep of PDH/PDL, Asia, London or pre-market, a clean leg of
-at most 30 one-minute bars and an inversion candle with a body at least 2x the average. Market entry on that
-close, stop beyond the whole leg, 1:1 target, breakeven at 1R, fail exit when a body closes back through the
-gap's midpoint, flat at 10:30 ET. 2 MNQ when the stop is 100 points or less, else 1. Done for the day once
-green, after 5 trades or at -$400. The rules and backtest live in `ecosystem/backtest/setup_a.py`; set
-`"strategy": "silver_bullet"` to go back to the old Silver Bullet (MNQ + MES, London + NY AM).
+at most 30 one-minute bars and an inversion candle with a body at least 2x the average. It only trades when the
+pre-market range (4:00-6:29 AM PT) is at least 0.3x and the overnight range (3 PM PT the day before to 6:29 AM)
+at least 0.5x the 20-day average 6:30 AM-1 PM PT range. Market entry on the inversion close, stop beyond the
+whole leg, half off at 0.5R and the stop to breakeven, the rest at 1R, fail exit when a body closes back through
+the gap's midpoint, flat at 10:30 ET. Size: enough MNQ that 1R is at least $150, at least 2, risk capped at $400
+(1 MNQ only when 2 would break it). Done for the day once green, after 5 trades or at -$400. The rules and
+backtest live in `ecosystem/backtest/setup_a.py`; set `"strategy": "silver_bullet"` to go back to the old
+Silver Bullet (MNQ + MES, London + NY AM).
 Settings are in `data/settings.json` → `papertrade`.
 
 - **Practice only, hard lock.** It locks onto one account only if the name starts with `PRAC`, TopstepX

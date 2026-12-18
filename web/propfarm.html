@@ -359,16 +359,16 @@ function hud() {
   $("when").innerHTML = `${esc(p.weekday)} ${esc(p.month)} ${esc(p.day)} · <b>${String(p.h).padStart(2, "0")}:${esc(p.minute)}</b> ET · ${esc(s.name)}`;
   applySky(s.night);
   if (!farm) return;
-  const live = farm.source === "topstepx", t = farm.totals;
+  const live = farm.source === "topstepx", manual = farm.source === "manual", t = farm.totals;
   const pill = (c, icon, text) => `<span class="pill" style="--c:${c}">${ICON[icon]}${esc(text)}</span>`;
   $("pills").innerHTML = [
     pill(s.night ? "#8fa8ff" : "#ffd36a", s.night ? "moon" : "sun", s.night ? "Night shift" : "Day shift"),
     pill("#4dff9a", "shield", "Read-only"),
-    live ? pill("#4dff9a", "wave", "TopstepX feed") : pill("#ff9a3c", "wave", "Sample data"),
+    live ? pill("#4dff9a", "wave", "TopstepX feed") : manual ? pill("#ffd36a", "wave", "Manual numbers") : pill("#ff9a3c", "wave", "Sample data"),
     pill(live ? "#4dff9a" : "#b9b3d8", "link", live ? "Account sync ok" : "Not connected"),
     pill("#ff6ad5", "hand", "No auto-trading"),
   ].join("");
-  $("sample").style.display = live ? "none" : "inline-flex";
+  $("sample").style.display = live || manual ? "none" : "inline-flex";
   const tile = (k, v, d, c = "") => `<div class="card tile"><div class="mono">${esc(k)}</div><div class="v ${c}">${v}</div><div class="d">${esc(d)}</div></div>`;
   const moved = farm.accounts.filter(a => a.today).length;
   $("tiles").innerHTML = [

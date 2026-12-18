@@ -26,6 +26,8 @@ RULES = {
 }
 TYPE_LABEL = {"eval": "Trading Combine", "express": "Express Funded", "live": "Live Funded", "practice": "Practice"}
 SAMPLE = config.DATA / "propfarm_sample.json"
+# Hand-entered balances that stand in until TopstepX keys are in .env. Delete the file to go back to sample data.
+MANUAL = config.DATA / "propfarm_manual.json"
 DAY_FILE = config.RUNTIME / "propfarm_day.json"
 ET = ZoneInfo("America/New_York")
 
@@ -115,7 +117,7 @@ def enrich(acct: dict, overrides: dict | None = None) -> dict:
 
 
 def load() -> dict:
-    """{'source': 'topstepx'|'sample', 'note': ..., 'accounts': [...], 'totals': {...}}"""
+    """{'source': 'topstepx'|'manual'|'sample', 'note': ..., 'accounts': [...], 'totals': {...}}"""
     overrides = _settings()
     source, note = "sample", "Sample accounts. Add PROJECTX_USERNAME and PROJECTX_API_KEY to .env to see your real ones."
     raw: list[dict] = []
@@ -125,7 +127,11 @@ def load() -> dict:
             source, note = "topstepx", "Live from TopstepX, read-only."
         except Exception as exc:  # noqa: BLE001 - show the reason in the office instead of crashing
             note = f"TopstepX error, showing sample accounts: {exc}"[:200]
-    if source == "sample":
+    if source == "sample" and MANUAL.exists():
+        manual = json.loads(MANUAL.read_text())
+        raw, source = manual["accounts"], "manual"
+        note = manual.get("note") or "Balances entered by hand, not synced from TopstepX."
+    elif source == "sample":
         raw = json.loads(SAMPLE.read_text())["accounts"]
     rows = [enrich(a, overrides) for a in raw]
     rows = [r for r in rows if r["type"] != "practice" or overrides.get("show_practice")]

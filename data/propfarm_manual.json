@@ -1,0 +1,9 @@
+{
+  "note": "Temporary balances entered by hand for j (Dec 17). Delete this file to go back to sample data; TopstepX keys in .env override it.",
+  "accounts": [
+    {"id": 1, "name": "EXPRESS-50K-1", "balance": 54761.74, "canTrade": true},
+    {"id": 2, "name": "EXPRESS-50K-2", "balance": 54252.42, "canTrade": true},
+    {"id": 11, "name": "50KTC-1", "balance": 50582.42, "canTrade": true},
+    {"id": 12, "name": "50KTC-2", "balance": 50582.42, "canTrade": true}
+  ]
+}
